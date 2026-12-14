@@ -13,4 +13,12 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - name: JavaScript-Syntax aller Voice-Funktionen prüfen
+        run: |
+          node --check app.js
+          node --check api/voice.js
+          node --check api/auth.js
+          node --check api/_core.js
+      - name: Python-Bot-Integration syntaktisch prüfen
+        run: python3 -c "import ast, pathlib; ast.parse(pathlib.Path('bot-integration/personal_voice.py').read_text())"
       - run: npm test
