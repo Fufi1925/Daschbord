@@ -177,8 +177,10 @@ function renderInsights() {
   text("insightEmpty", (channels.length - occupied.length) + " Kanäle leer");
   text("insightMuted", mute);
   text("insightDeafened", deafen);
-  text("insightSelfMute", ownMute);
-  text("insightSelfDeaf", ownDeaf);
+  const supportsSelfStatus = humans.every(m =>
+    typeof m.self_muted === "boolean" && typeof m.self_deafened === "boolean");
+  text("insightSelfMute", supportsSelfStatus ? ownMute : "—");
+  text("insightSelfDeaf", supportsSelfStatus ? ownDeaf : "—");
   text("insightGuild", state.guild?.name || "—");
   text("insightGuildId", state.guild?.id || "—");
   text("insightTotalChannels", channels.length);
@@ -225,9 +227,11 @@ function renderInsights() {
 
   const statuses = [
     ["Mitglieder mit aktivem Mikrofon", humans.filter(m => m.muted === false).length],
-    ["Serverseitig stumm", mute], ["Serverseitig taub", deafen],
-    ["Mikrofon selbst deaktiviert", ownMute], ["Kopfhörer selbst deaktiviert", ownDeaf]
+    ["Serverseitig stumm", mute], ["Serverseitig taub", deafen]
   ];
+  if (supportsSelfStatus) statuses.push(
+    ["Mikrofon selbst deaktiviert", ownMute], ["Kopfhörer selbst deaktiviert", ownDeaf]
+  );
   const statusRoot = $("insightStatuses");
   const statusFragment = document.createDocumentFragment();
   for (const [label, count] of statuses) statusFragment.append(insightEntry(label, "", count, Math.max(humans.length, 1)));
