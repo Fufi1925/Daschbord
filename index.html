@@ -6,8 +6,8 @@
   <meta name="theme-color" content="#111214">
   <meta name="description" content="CloudTIX Voice Control – privates Sprachkanal-Dashboard">
   <title>CloudTIX · Voice Control</title>
-  <link rel="stylesheet" href="/styles.css">
-  <script src="/app.js" defer></script>
+  <link rel="stylesheet" href="/styles.css?v=voice-20261214-2">
+  <script src="/app.js?v=voice-20261214-2" defer></script>
 </head>
 <body>
 <div class="layout">
@@ -67,7 +67,7 @@
         <span class="tip"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M8 14V8a2 2 0 0 1 4 0v4-7a2 2 0 0 1 4 0v7l1-1a2 2 0 0 1 3 2l-3 6a5 5 0 0 1-4.5 2.5H11a6 6 0 0 1-5-3l-2-4a2 2 0 0 1 3-2Z"/></svg> Gedrückt halten & ziehen</span>
       </div>
 
-      <div id="notice" class="notice" role="status">Bitte melde dich an, um die Live-Sprachkanäle zu sehen.</div>
+      <div id="notice" class="notice" role="status" aria-live="polite"></div>
       <section id="channels" class="channels" aria-label="Alle Sprachkanäle">
         <div class="placeholder"><span class="placeholder-icon">◖))</span><strong>Keine Sprachkanäle geladen</strong><small>Die Live-Übersicht erscheint nach der Verbindung.</small></div>
       </section>
