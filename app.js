@@ -45,13 +45,32 @@ function avatar(member) {
   return el("span", "avatar-letter", String(member.name || "?").slice(0, 1).toUpperCase());
 }
 async function request(path, options = {}) {
-  const res = await fetch(path, {credentials: "same-origin", cache: "no-store", ...options});
-  let body;
-  try { body = await res.json(); } catch { body = {error: "Ungültige Serverantwort."}; }
-  if (!res.ok) throw new Error(String(body.error || "Serverfehler " + res.status));
-  return body;
+  // A stalled backend may never finish the initial channel request.
+  // Stop it after a bounded wait so the dashboard can retry cleanly.
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 18000);
+  try {
+    const res = await fetch(path, {credentials: "same-origin", cache: "no-store", ...options, signal: controller.signal});
+    let body;
+    try { body = await res.json(); } catch { body = {error: "Ungültige Serverantwort."}; }
+    if (!res.ok) throw new Error(String(body.error || "Serverfehler " + res.status));
+    return body;
+  } catch (error) {
+    if (error?.name === "AbortError") {
+      throw new Error("CloudTIX antwortet nicht rechtzeitig. Bitte aktualisieren.");
+    }
+    throw error;
+  } finally {
+    clearTimeout(timeout);
+  }
 }
 function notice(message) { text("notice", message || ""); }
+function loading() {
+  text("connection", "Verbinde …");
+  text("topConnection", "Verbinde …");
+  text("bridgeLabel", "Lade Sprachkanäle …");
+  notice("Sprachkanäle werden von CloudTIX geladen …");
+}
 function toast(message, error = false) {
   const node = $("toast");
   node.textContent = message;
@@ -289,6 +308,7 @@ function cancelDrag() {
 async function refresh() {
   if (!state.loggedIn || state.refreshing || state.drag || state.pending.size) return;
   state.refreshing = true;
+  if (!state.channels.length) loading();
   try {
     const result = await request("/api/voice");
     if (!Array.isArray(result.channels)) throw new Error("Bot-Antwort ohne Sprachkanäle.");
@@ -316,7 +336,12 @@ async function begin() {
     state.loggedIn = session.authenticated === true;
     loginScreen(!state.loggedIn);
     if (!session.configured) text("authError", "Das Dashboard ist noch nicht fertig eingerichtet.");
-    if (state.loggedIn) await refresh();
+    if (state.loggedIn) {
+      loading();
+      await refresh();
+    } else {
+      notice("");
+    }
   } catch {
     loginScreen(true);
     text("authError", "Website-Backend nicht erreichbar.");
@@ -337,6 +362,7 @@ $("authForm").addEventListener("submit", async event => {
     $("password").value = "";
     state.loggedIn = true;
     loginScreen(false);
+    loading();
     await refresh();
   } catch (error) {
     text("authError", error.message);
