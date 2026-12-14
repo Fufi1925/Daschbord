@@ -60,6 +60,7 @@ let suppressClick=false;
 function startHold(event,item,member,channel){
   if(event.button!==0 || state.busy)return;
   cancelHold();const pointerId=event.pointerId;
+  try { item.setPointerCapture(pointerId); } catch { /* pointer ended */ }
   gesture={item,member,channel,pointerId,x:event.clientX,y:event.clientY,active:false,target:null};
   gesture.hold=setTimeout(()=>{
     if(!gesture||gesture.pointerId!==pointerId)return;

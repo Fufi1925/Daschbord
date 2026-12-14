@@ -1,6 +1,66 @@
+import https from "node:https";
+import { X509Certificate } from "node:crypto";
 import { authenticated, voiceReady, checkOrigin, assertion, apiOrigin, json } from "./_core.js";
+
 const snowflake = /^[1-9]\d{16,19}$/;
 const actions = new Set(["move","mute","unmute","disconnect"]);
+const maxReplyBytes = 2 * 1024 * 1024;
+
+/** Dedicated HTTPS connection. A private CA applies ONLY to the selected bot origin. */
+function cloudtixRequest(path, method, body) {
+  const base = apiOrigin();
+  const target = new URL(path, base);
+  const pem = process.env.BACKEND_TLS_CA_CERT?.replace(/\\n/g, "\n");
+  if (pem) {
+    const certificate = new X509Certificate(pem);
+    const now = Date.now();
+    if (!certificate.checkHost(target.hostname) ||
+        Date.parse(certificate.validFrom) > now ||
+        Date.parse(certificate.validTo) <= now) {
+      throw new Error("Backend-Zertifikat ist ungültig oder abgelaufen.");
+    }
+  }
+  const headers = {
+    authorization: "Bearer " + process.env.CLOUDTIX_API_KEY,
+    "x-cloudtix-actor": assertion(method, target.pathname, body)
+  };
+  if (body) {
+    headers["content-type"] = "application/json";
+    headers["content-length"] = Buffer.byteLength(body).toString();
+  }
+  return new Promise((resolve,reject) => {
+    const request = https.request(target, {
+      method,
+      ca: pem || undefined,
+      rejectUnauthorized: true,
+      timeout: 12000,
+      headers
+    }, response => {
+      const chunks = [];
+      let total = 0;
+      response.on("data", chunk => {
+        total += chunk.length;
+        if (total > maxReplyBytes) {
+          request.destroy(new Error("Zu große Backend-Antwort."));
+          return;
+        }
+        chunks.push(chunk);
+      });
+      response.on("end", () => {
+        try {
+          const value = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+          resolve({ status: response.statusCode || 502, value });
+        } catch {
+          reject(new Error("Ungültige Backend-Antwort."));
+        }
+      });
+      response.on("error", reject);
+    });
+    request.on("error", reject);
+    request.on("timeout", () => request.destroy(new Error("Backend-Zeitüberschreitung.")));
+    request.end(body || undefined);
+  });
+}
 export default async function handler(req,res) {
   if (!authenticated(req)) return json(res,401,{error:"Bitte anmelden."});
   if (!["GET","POST"].includes(req.method)) return json(res,405,{error:"Methode nicht erlaubt."});
@@ -12,28 +72,20 @@ export default async function handler(req,res) {
   if (req.method === "POST") {
     const data = req.body && typeof req.body === "object" ? req.body : {};
     if (!actions.has(data.action) || !snowflake.test(String(data.member_id || "")) ||
-      (data.action === "move" && !snowflake.test(String(data.channel_id || "")))) {
+       (data.action === "move" && !snowflake.test(String(data.channel_id || "")))) {
       return json(res,400,{error:"Ungültige Aktion oder Discord-ID."});
     }
     path += "/members/" + data.member_id;
     body = JSON.stringify({action:data.action,channel_id:data.action === "move" ? data.channel_id : null});
   }
   try {
-    const reply = await fetch(apiOrigin() + path,{
-      method:req.method,
-      headers:{
-        Authorization:"Bearer " + process.env.CLOUDTIX_API_KEY,
-        "x-cloudtix-actor":assertion(req.method,path,body),
-        ...(body ? {"content-type":"application/json"} : {})
-      },
-      ...(body ? {body} : {}),
-      signal:AbortSignal.timeout(12000),
-      cache:"no-store"
-    });
-    const data = await reply.json().catch(()=>({error:"Bot-Antwort ist kein JSON."}));
-    if (!reply.ok) return json(res, reply.status>=400 && reply.status<=599 ? reply.status : 502, {error: String(data.detail || data.error || "CloudTIX antwortet nicht korrekt.").slice(0,240)});
-    return json(res,200,data);
+    const reply = await cloudtixRequest(path,req.method,body);
+    if (reply.status < 200 || reply.status >= 300) {
+      return json(res,reply.status >= 400 && reply.status <= 599 ? reply.status : 502,
+        {error: String(reply.value.detail || reply.value.error || "CloudTIX antwortet nicht korrekt.").slice(0,240)});
+    }
+    return json(res,200,reply.value);
   } catch {
-    return json(res,502,{error:"CloudTIX ist derzeit nicht erreichbar."});
+    return json(res,502,{error:"CloudTIX ist über den konfigurierten HTTPS-Endpunkt nicht erreichbar."});
   }
 }

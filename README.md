@@ -42,3 +42,9 @@ Bei fehlenden Secrets ist der Zugang geschlossen; API-Aktionen antworten mit 401
 - Passwörter sind nicht durch einen persistenten globalen Rate-Limiter geschützt; Betreiber muss vor echter Nutzung WAF/Rate-Limits aktivieren.
 - Nutzer, die offline sind, können nicht zwangsweise in Talks verschoben werden. Moderationsrechte des Bots gelten immer.
 - Für ein verwaltetes Schulgerät die Freigabe der Geräteverwaltung beachten.
+
+## Infynix (aktueller Host, kein Railway)
+
+Die CloudTIX-Produktionsdokumentation `docs/infynix-vercel-website.md` im bestehenden CloudTIX-Repository beschreibt die Infynix-/Vercel-Trennung. Als damals konfigurierte API ist dort `https://server.infynix.de:40254/api/v1` dokumentiert; **vor Setzen der Umgebung live prüfen, ob Host/Port unverändert sind**. Für dieses Dashboard wäre `CLOUDTIX_API_ORIGIN=https://server.infynix.de:40254` (ohne /api/v1). Bei privatem TLS-Zertifikat ist `BACKEND_TLS_CA_CERT` erforderlich. Die Verbindung prüft Zertifikat, Gültigkeit, DNS-Host und vollständige TLS-Verifizierung. Niemals `NODE_TLS_REJECT_UNAUTHORIZED=0` setzen.
+
+CloudTIX und der separate Infynix-Status-/Backupserver werden durch diese Website **nicht** gestartet, neu deployed oder verändert. Ein konfiguriertes Volume bedeutet nicht, dass ein echtes Backup geprüft wurde.
