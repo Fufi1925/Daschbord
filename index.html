@@ -6,8 +6,8 @@
   <meta name="theme-color" content="#111214">
   <meta name="description" content="CloudTIX Voice Control – privates Sprachkanal-Dashboard">
   <title>CloudTIX · Voice Control</title>
-  <link rel="stylesheet" href="/styles.css?v=voice-20261214-2">
-  <script src="/app.js?v=voice-20261214-2" defer></script>
+  <link rel="stylesheet" href="/styles.css?v=voice-insights-1">
+  <script src="/app.js?v=voice-insights-1" defer></script>
 </head>
 <body>
 <div class="layout">
@@ -19,7 +19,8 @@
       <div><strong>CloudTIX</strong><small>VOICE CONTROL</small></div>
     </div>
     <div class="sidebar-section">DEIN WORKSPACE</div>
-    <div class="nav active"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10v4m4-8v12m4-15v18m4-15v12m4-8v4"/></svg><span>Sprachkanäle</span><span class="nav-dot"></span></div>
+    <button type="button" class="nav active" id="navVoice" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10v4m4-8v12m4-15v18m4-15v12m4-8v4"/></svg><span>Sprachkanäle</span><span class="nav-dot"></span></button>
+    <button type="button" class="nav" id="navInsights"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19V9m5 10V4m5 15v-7m5 7V7"/></svg><span>Voice-Insights</span><span class="nav-dot"></span></button>
     <div class="side-card">
       <div class="side-card-title">SO FUNKTIONIERT'S</div>
       <p><span class="step-number">01</span> Mikrofon oder Kopfhörer direkt antippen.</p>
@@ -44,11 +45,16 @@
     </header>
 
     <div class="content">
+      <nav class="mobile-view-tabs" aria-label="Dashboard-Bereiche">
+        <button id="mobileVoice" type="button" class="active" aria-current="page">Sprachkanäle</button>
+        <button id="mobileInsights" type="button">Voice-Insights</button>
+      </nav>
+      <div id="voiceView">
       <div class="heading-row">
         <div>
           <div class="eyebrow"><span class="eyebrow-dot"></span> LIVE VOICE MANAGEMENT</div>
           <h1>Deine Sprachkanäle<span class="heading-dot">.</span></h1>
-          <p>Alle Mitglieder live im Blick. Direkt verwalten, ohne Menüs.</p>
+          <p>Alle Mitglieder live im Blick. Gespräche, Talkzeiten und Schnellaktionen.</p>
         </div>
         <button id="refresh" class="refresh" title="Jetzt aktualisieren" aria-label="Jetzt aktualisieren">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M20 11a8 8 0 0 0-14.9-4M4 4v5h5m-5 4a8 8 0 0 0 14.9 4M20 20v-5h-5"/></svg>
@@ -68,8 +74,47 @@
       </div>
 
       <div id="notice" class="notice" role="status" aria-live="polite"></div>
+      <div class="channel-toolbar">
+        <label class="filter-label" for="memberSearch">Talks oder Mitglieder suchen</label>
+        <input id="memberSearch" type="search" placeholder="Kanal oder Mitglied suchen …" autocomplete="off" maxlength="80">
+        <label class="filter-label" for="channelSort">Sortieren nach</label>
+        <select id="channelSort"><option value="order">Discord-Reihenfolge</option><option value="activity">Meiste Mitglieder</option><option value="duration">Längste Talks</option><option value="name">Name A–Z</option></select>
+      </div>
       <section id="channels" class="channels" aria-label="Alle Sprachkanäle">
         <div class="placeholder"><span class="placeholder-icon">◖))</span><strong>Keine Sprachkanäle geladen</strong><small>Die Live-Übersicht erscheint nach der Verbindung.</small></div>
+      </section>
+      </div>
+      <section id="insightsView" class="insights-view" hidden aria-labelledby="insightsHeading">
+        <div class="heading-row">
+          <div><div class="eyebrow"><span class="eyebrow-dot"></span> LIVE ANALYTICS</div><h1 id="insightsHeading">Voice-Insights<span class="heading-dot">.</span></h1>
+          <p>Aktuelle Auslastung, laufende Talkzeiten und Mitgliederstatus.</p></div>
+          <span class="insights-live"><span class="status-dot connected"></span> Live-Aktualisierung</span>
+        </div>
+        <div class="insight-kpis">
+          <article class="insight-kpi"><small>MITGLIEDER IM TALK</small><strong id="insightPeople">—</strong><span>Aktuell verbunden</span></article>
+          <article class="insight-kpi"><small>AKTIVE TALKRÄUME</small><strong id="insightActive">—</strong><span id="insightEmpty">— leer</span></article>
+          <article class="insight-kpi"><small>SERVER-MUTE</small><strong id="insightMuted">—</strong><span>Serverseitig stumm</span></article>
+          <article class="insight-kpi"><small>SERVER-DEAFEN</small><strong id="insightDeafened">—</strong><span>Serverseitig taub</span></article>
+        </div>
+        <div class="insight-kpis secondary">
+          <article class="insight-kpi"><small>LÄNGSTER AKTUELLER TALK</small><strong class="metric-duration" id="insightLongest">—</strong><span>Seit Erfassung</span></article>
+          <article class="insight-kpi"><small>GESAMTE LAUFENDE ZEIT</small><strong class="metric-duration" id="insightCumulative">—</strong><span>Aufsummierte Mitgliederzeiten</span></article>
+          <article class="insight-kpi"><small>SELBST STUMM</small><strong id="insightSelfMute">—</strong><span>Mikrofon selbst deaktiviert</span></article>
+          <article class="insight-kpi"><small>SELBST TAUB</small><strong id="insightSelfDeaf">—</strong><span>Kopfhörer selbst deaktiviert</span></article>
+        </div>
+        <div class="insights-grid">
+          <section class="insight-panel"><div class="insight-heading"><h2>Kanalauslastung</h2><span>Mitglieder pro Talk</span></div><div id="insightChannels" class="insight-list"></div></section>
+          <section class="insight-panel"><div class="insight-heading"><h2>Längste laufende Talks</h2><span>Live-Rangliste</span></div><div id="insightRanking" class="insight-list"></div></section>
+          <section class="insight-panel"><div class="insight-heading"><h2>Aktueller Voice-Status</h2><span>Live-Verteilung</span></div><div id="insightStatuses" class="insight-list"></div></section>
+          <section class="insight-panel"><div class="insight-heading"><h2>Server-Übersicht</h2><span>Informationen</span></div><dl class="insight-details">
+            <div><dt>Server</dt><dd id="insightGuild">—</dd></div>
+            <div><dt>Server-ID</dt><dd id="insightGuildId">—</dd></div>
+            <div><dt>Gesamte Sprachkanäle</dt><dd id="insightTotalChannels">—</dd></div>
+            <div><dt>Letzte Synchronisierung</dt><dd id="insightUpdated">—</dd></div>
+            <div><dt>Erfassung</dt><dd id="insightBasis">—</dd></div>
+          </dl></section>
+        </div>
+        <p class="insight-disclaimer">Hinweis: Discord liefert keine ursprüngliche Beitrittszeit. Ist Voice-Stats auf dem Server aktiviert, verwenden wir die bereits beobachteten Sitzungsstarts. Andernfalls zählen Talkzeiten erst ab der ersten Erfassung durch das Dashboard beziehungsweise den Bot-Neustart. Die Zahlen sind Live-Werte, keine historischen Tagesstatistiken.</p>
       </section>
       <footer><span>CloudTIX · Personal Voice</span><span>Automatische Aktualisierung · 4 Sekunden</span></footer>
     </div>
