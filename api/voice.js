@@ -3,7 +3,7 @@ import { X509Certificate } from "node:crypto";
 import { authenticated, voiceReady, checkOrigin, assertion, apiOrigin, json } from "./_core.js";
 
 const snowflake = /^[1-9]\d{16,19}$/;
-const actions = new Set(["move","mute","unmute","disconnect"]);
+const actions = new Set(["move","mute","unmute","deafen","undeafen","disconnect"]);
 const maxReplyBytes = 2 * 1024 * 1024;
 
 /** Dedicated HTTPS connection. A private CA applies ONLY to the selected bot origin. */
