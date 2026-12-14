@@ -1,157 +1,359 @@
 "use strict";
-const $ = (id) => document.getElementById(id);
-let state = { channels:[], guild:null, selected:null, busy:false, loggedIn:false };
-let timer;
-let gesture = null;
-function text(id,value){$(id).textContent=String(value)}
-function safeAvatar(url){
-  try { const u=new URL(url);return u.protocol==="https:" && u.hostname==="cdn.discordapp.com" ? u.href : ""; } catch {return "";}
-}
-function el(tag,klass,content){
-  const node=document.createElement(tag);
-  if(klass) node.className=klass;
-  if(content!==undefined) node.textContent=String(content);
+
+const $ = id => document.getElementById(id);
+const ICON = Object.freeze({
+  voice: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 9v6m4-9v12m4-15v18m4-15v12m4-9v6"/></svg>',
+  microphone: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3m-4 0h8"/></svg>',
+  microphoneOff: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m2 2 20 20M9 9v3a3 3 0 0 0 5.2 2.1M15 9V5a3 3 0 0 0-5.8-1.1M5 10v2a7 7 0 0 0 12 4.9M19 10v2a7 7 0 0 1-.7 3M12 19v3m-4 0h8"/></svg>',
+  headphones: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 14v-3a9 9 0 0 1 18 0v3M3 14v4a2 2 0 0 0 2 2h2v-8H5a2 2 0 0 0-2 2Zm18 0v4a2 2 0 0 1-2 2h-2v-8h2a2 2 0 0 1 2 2Z"/></svg>',
+  headphonesOff: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m2 2 20 20M3 14v-3a9 9 0 0 1 2-5.7M9 2.5A9 9 0 0 1 21 11v3M3 14v4a2 2 0 0 0 2 2h2v-7H5a2 2 0 0 0-2 1Zm14 0h2a2 2 0 0 1 2 2v2a2 2 0 0 1-2 2h-2v-6Z"/></svg>',
+  hangup: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M3 14v-2.5C7.2 8.3 16.8 8.3 21 11.5V14a2 2 0 0 1-2 2h-2a1 1 0 0 1-1-1v-2.5a15 15 0 0 0-8 0V15a1 1 0 0 1-1 1H5a2 2 0 0 1-2-2Z"/></svg>'
+});
+
+const state = {
+  channels: [], guild: null, loggedIn: false, refreshing: false,
+  pending: new Set(), drag: null, toastTimer: null
+};
+
+function el(tag, klass, value) {
+  const node = document.createElement(tag);
+  if (klass) node.className = klass;
+  if (value !== undefined) node.textContent = String(value);
   return node;
 }
-async function api(path,opts={}){
-  const response=await fetch(path,{credentials:"same-origin",cache:"no-store",...opts});
-  let body;try{body=await response.json()}catch{body={error:"Ungültige Serverantwort."}}
-  if(!response.ok)throw new Error(body.error||"Serverfehler "+response.status);
+function text(id, value) {
+  $(id).textContent = String(value);
+}
+function safeAvatar(value) {
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" &&
+      ["cdn.discordapp.com", "media.discordapp.net"].includes(url.hostname) ? url.href : "";
+  } catch { return ""; }
+}
+function avatar(member) {
+  const url = safeAvatar(member.avatar);
+  if (url) {
+    const node = el("img", "member-avatar");
+    node.src = url;
+    node.alt = "";
+    node.loading = "lazy";
+    node.referrerPolicy = "no-referrer";
+    node.draggable = false;
+    return node;
+  }
+  return el("span", "avatar-letter", String(member.name || "?").slice(0, 1).toUpperCase());
+}
+async function request(path, options = {}) {
+  const res = await fetch(path, {credentials: "same-origin", cache: "no-store", ...options});
+  let body;
+  try { body = await res.json(); } catch { body = {error: "Ungültige Serverantwort."}; }
+  if (!res.ok) throw new Error(String(body.error || "Serverfehler " + res.status));
   return body;
 }
-function message(msg){text("notice",msg)}
-function toast(msg){text("toast",msg);$("toast").classList.add("visible");clearTimeout(timer);timer=setTimeout(()=>$("toast").classList.remove("visible"),2800)}
-function logInScreen(show){$("authScreen").classList.toggle("hidden",!show);if(show)$("password").focus()}
-function setStatus(ok){text("connection",ok?"Verbunden":"Offline");text("bridgeLabel",ok?"Live verbunden":"Nicht verbunden")}
-function render(){
-  const root=$("channels");root.replaceChildren();
-  text("channelsTotal",state.channels.length);text("channelBadge",state.channels.length);
-  text("membersTotal",state.channels.reduce((n,ch)=>n+ch.members.length,0));
-  for(const channel of state.channels){
-    const card=el("article","channel");card.dataset.channelId=String(channel.id);
-    const head=el("div","channel-title");
-    const name=el("strong");name.append(el("span","", "◖)) "),document.createTextNode(channel.name));
-    head.append(name,el("small","",channel.members.length+" online"));card.append(head);
-    const list=el("div","member-list");
-    if(!channel.members.length)list.append(el("div","empty","Hier ist gerade niemand."));
-    for(const member of channel.members){
-      const item=el("div","member");item.tabIndex=0;item.setAttribute("role","button");
-      item.setAttribute("aria-label",member.name+" verwalten");
-      item.dataset.memberId=String(member.id);
-      const avatar=safeAvatar(member.avatar);
-      if(avatar){const img=el("img");img.className="avatar";img.src=avatar;img.alt="";img.loading="lazy";item.append(img)}
-      else item.append(el("span","avatar-letter",String(member.name||"?").slice(0,1).toUpperCase()));
-      const info=el("div","member-info");info.append(el("strong","",member.name),el("small","",member.username||"Mitglied"));
-      const flag=el("span","member-icon"+(member.muted?" muted":""),
-        member.deafened?"⌁":member.muted?"◉":"⋮");
-      item.append(info,flag);
-      item.addEventListener("click",()=>{if(!suppressClick)openMember(member,channel)});
-      item.addEventListener("keydown",event=>{if(event.key==="Enter"||event.key===" "){event.preventDefault();openMember(member,channel)}});
-      item.addEventListener("pointerdown",event=>startHold(event,item,member,channel));
-      item.addEventListener("pointermove",onHoldMove);item.addEventListener("pointerup",onHoldEnd);
-      item.addEventListener("pointercancel",cancelHold);
-      item.addEventListener("contextmenu",event=>{event.preventDefault();openMember(member,channel)});
-      list.append(item);
-    }
-    card.append(list);root.append(card);
+function notice(message) { text("notice", message || ""); }
+function toast(message, error = false) {
+  const node = $("toast");
+  node.textContent = message;
+  node.classList.toggle("error", Boolean(error));
+  node.classList.add("visible");
+  clearTimeout(state.toastTimer);
+  state.toastTimer = setTimeout(() => node.classList.remove("visible"), 3300);
+}
+function loginScreen(show) {
+  $("authScreen").classList.toggle("hidden", !show);
+  if (show) $("password").focus();
+}
+function connected(ok) {
+  text("connection", ok ? "Verbunden" : "Offline");
+  text("topConnection", ok ? "Live verbunden" : "Offline");
+  text("bridgeLabel", ok ? "Discord synchronisiert" : "Nicht verbunden");
+  for (const id of ["sideDot", "topDot"]) $(id).classList.toggle("connected", ok);
+}
+function quickAction(icon, label, active, danger, disabled, callback) {
+  const button = el("button", "member-action" + (active ? " active" : "") + (danger ? " disconnect" : ""));
+  button.type = "button";
+  button.title = label;
+  button.setAttribute("aria-label", label);
+  if (!danger) button.setAttribute("aria-pressed", String(Boolean(active)));
+  // Only developer-controlled SVG icons are inserted. Member-supplied values use textContent.
+  button.innerHTML = ICON[icon];
+  button.disabled = Boolean(disabled);
+  button.addEventListener("click", event => {
+    event.stopPropagation();
+    callback();
+  });
+  return button;
+}
+function memberRow(member, channel) {
+  const row = el("div", "member-row" + (member.bot ? " is-bot" : "") +
+    (state.pending.has(String(member.id)) ? " is-pending" : ""));
+  row.dataset.memberId = String(member.id);
+  const handle = el("button", "member-drag");
+  handle.type = "button";
+  handle.title = "Gedrückt halten und in einen anderen Sprachkanal ziehen";
+  handle.setAttribute("aria-label", member.name + " per Drag-and-Drop verschieben");
+  handle.append(avatar(member));
+  const names = el("span", "member-ident");
+  names.append(el("span", "member-name", member.name || "Unbekannt"),
+    el("span", "member-sub", member.bot ? "Bot" : member.username || "Mitglied"));
+  handle.append(names);
+  handle.addEventListener("pointerdown", event => beginDrag(event, handle, member, channel));
+  handle.addEventListener("pointermove", dragMove);
+  handle.addEventListener("pointerup", dragEnd);
+  handle.addEventListener("pointercancel", cancelDrag);
+  handle.addEventListener("lostpointercapture", event => {
+    if (state.drag && state.drag.pointerId === event.pointerId) cancelDrag();
+  });
+  handle.addEventListener("dragstart", event => event.preventDefault());
+  handle.addEventListener("contextmenu", event => event.preventDefault());
+  row.append(handle);
+
+  const actions = el("div", "member-actions");
+  const disabled = member.bot || state.pending.has(String(member.id));
+  const muted = member.server_muted === true;
+  const deafened = member.server_deafened === true;
+  actions.append(
+    quickAction(muted ? "microphoneOff" : "microphone",
+      muted ? "Server-Mute aufheben" : "Server-Mute aktivieren",
+      muted, false, disabled, () => runAction(muted ? "unmute" : "mute", member.id)),
+    quickAction(deafened ? "headphonesOff" : "headphones",
+      deafened ? "Server-Deafen aufheben" : "Server-Deafen aktivieren",
+      deafened, false, disabled, () => runAction(deafened ? "undeafen" : "deafen", member.id)),
+    quickAction("hangup", member.name + " aus dem Talk trennen",
+      false, true, disabled, () => runAction("disconnect", member.id))
+  );
+  row.append(actions);
+  return row;
+}
+function render() {
+  const root = $("channels");
+  const fragment = document.createDocumentFragment();
+  text("channelsTotal", state.channels.length);
+  text("channelBadge", state.channels.length);
+  text("membersTotal", state.channels.reduce((sum, channel) => sum + channel.members.length, 0));
+  text("guildName", state.guild?.name ? state.guild.name + " · Echtzeitübersicht" :
+    "Verbindung zum Discord-Server herstellen");
+
+  for (const channel of state.channels) {
+    const card = el("article", "channel");
+    card.dataset.channelId = String(channel.id);
+    const head = el("div", "channel-head");
+    const ident = el("div", "channel-ident");
+    const voiceIcon = el("span");
+    voiceIcon.innerHTML = ICON.voice;
+    const info = el("div", "name-group");
+    info.append(el("strong", "", channel.name),
+      el("small", "", channel.category || "Sprachkanal"));
+    ident.append(voiceIcon, info);
+    const amount = el("span", "channel-count", channel.members.length + " im Talk");
+    head.append(ident, amount);
+    card.append(head);
+    const members = el("div", "member-list");
+    if (!channel.members.length) members.append(el("div", "empty-channel", "Hier ist gerade niemand im Talk."));
+    for (const member of channel.members) members.append(memberRow(member, channel));
+    card.append(members);
+    fragment.append(card);
+  }
+  if (!state.channels.length) {
+    const empty = el("div", "placeholder");
+    empty.append(el("span", "placeholder-icon", "◖))"),
+      el("strong", "", "Keine Sprachkanäle gefunden"),
+      el("small", "", "Sobald CloudTIX Zugriff hat, erscheinen sie hier."));
+    fragment.append(empty);
+  }
+  root.replaceChildren(fragment);
+}
+function updateMember(memberId, key, value) {
+  for (const channel of state.channels) {
+    const member = channel.members.find(m => String(m.id) === String(memberId));
+    if (member) { member[key] = value; return; }
   }
 }
-let suppressClick=false;
-function startHold(event,item,member,channel){
-  if(event.button!==0 || state.busy)return;
-  cancelHold();const pointerId=event.pointerId;
-  try { item.setPointerCapture(pointerId); } catch { /* pointer ended */ }
-  gesture={item,member,channel,pointerId,x:event.clientX,y:event.clientY,active:false,target:null};
-  gesture.hold=setTimeout(()=>{
-    if(!gesture||gesture.pointerId!==pointerId)return;
-    gesture.active=true;
-    const ghost=item.cloneNode(true);ghost.classList.add("ghost");
-    ghost.style.left=gesture.x+"px";ghost.style.top=gesture.y+"px";
-    document.body.append(ghost);gesture.ghost=ghost;
-    item.style.opacity=".4";
-  },340);
+async function runAction(action, memberId, channelId = null) {
+  const id = String(memberId);
+  if (state.pending.has(id)) return;
+  const toggle = {
+    mute: ["server_muted", true], unmute: ["server_muted", false],
+    deafen: ["server_deafened", true], undeafen: ["server_deafened", false]
+  }[action];
+  const member = state.channels.flatMap(c => c.members).find(m => String(m.id) === id);
+  const oldValue = toggle && member ? member[toggle[0]] : undefined;
+  state.pending.add(id);
+  if (toggle) updateMember(id, toggle[0], toggle[1]); // Immediate red/white feedback.
+  render();
+  try {
+    await request("/api/voice", {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({action, member_id: id, channel_id: channelId ? String(channelId) : null})
+    });
+    const label = {
+      mute: "Server-Mute aktiviert.",
+      unmute: "Server-Mute aufgehoben.",
+      deafen: "Server-Deafen aktiviert.",
+      undeafen: "Server-Deafen aufgehoben.",
+      disconnect: "Mitglied aus dem Talk getrennt.",
+      move: "Mitglied verschoben."
+    }[action];
+    toast(label || "Aktion ausgeführt.");
+  } catch (error) {
+    if (toggle) updateMember(id, toggle[0], oldValue);
+    toast(error.message, true);
+  } finally {
+    state.pending.delete(id);
+    render();
+    await refresh();
+  }
 }
-function onHoldMove(event){
-  if(!gesture||gesture.pointerId!==event.pointerId)return;
-  if(!gesture.active){
-    if(Math.hypot(event.clientX-gesture.x,event.clientY-gesture.y)>9)cancelHold();
+function beginDrag(event, handle, member, channel) {
+  if (!event.isPrimary || (event.pointerType === "mouse" && event.button !== 0) ||
+      member.bot || state.pending.has(String(member.id))) return;
+  cancelDrag();
+  const drag = {
+    pointerId: event.pointerId, handle, member, channel,
+    initialX: event.clientX, initialY: event.clientY,
+    x: event.clientX, y: event.clientY,
+    active: false, target: null, timer: null, ghost: null
+  };
+  state.drag = drag;
+  try { handle.setPointerCapture(event.pointerId); } catch { /* pointer ended */ }
+  drag.timer = setTimeout(() => activateDrag(drag), 290);
+}
+function activateDrag(drag) {
+  if (state.drag !== drag) return;
+  drag.active = true;
+  const ghost = el("div", "drag-ghost");
+  const symbol = el("span");
+  symbol.innerHTML = ICON.voice;
+  ghost.append(symbol, el("strong", "", drag.member.name || "Mitglied"));
+  drag.ghost = ghost;
+  document.body.append(ghost);
+  document.body.classList.add("dragging");
+  drag.handle.closest(".member-row")?.classList.add("drag-source");
+  positionDrag(drag);
+}
+function positionDrag(drag) {
+  if (!drag.ghost) return;
+  drag.ghost.style.left = drag.x + "px";
+  drag.ghost.style.top = drag.y + "px";
+  document.querySelectorAll(".channel.drop").forEach(node => node.classList.remove("drop"));
+  const target = document.elementFromPoint(drag.x, drag.y)?.closest(".channel");
+  if (target && target.dataset.channelId !== String(drag.channel.id)) {
+    target.classList.add("drop");
+    drag.target = target.dataset.channelId;
+  } else drag.target = null;
+}
+function dragMove(event) {
+  const drag = state.drag;
+  if (!drag || drag.pointerId !== event.pointerId) return;
+  drag.x = event.clientX;
+  drag.y = event.clientY;
+  if (!drag.active) {
+    const distance = Math.hypot(drag.x - drag.initialX, drag.y - drag.initialY);
+    // Holding is intentional on touch; small movement never opens a menu.
+    if (distance > 10) {
+      if (event.pointerType === "mouse") activateDrag(drag);
+      else cancelDrag();
+    }
     return;
   }
-  event.preventDefault();gesture.ghost.style.left=event.clientX+"px";gesture.ghost.style.top=event.clientY+"px";
-  document.querySelectorAll(".channel.drop").forEach(node=>node.classList.remove("drop"));
-  const target=document.elementFromPoint(event.clientX,event.clientY)?.closest(".channel");
-  if(target && target.dataset.channelId!==String(gesture.channel.id)){
-    target.classList.add("drop");gesture.target=target.dataset.channelId;
-  }else gesture.target=null;
+  event.preventDefault();
+  positionDrag(drag);
 }
-async function onHoldEnd(event){
-  if(!gesture||gesture.pointerId!==event.pointerId)return;
-  const current=gesture;const wasActive=current.active;const target=current.target;
-  cancelHold();if(wasActive){
-    suppressClick=true;setTimeout(()=>{suppressClick=false},0);
-    if(target)await runAction("move",current.member.id,target);
-    else openMember(current.member,current.channel);
+function dragEnd(event) {
+  const drag = state.drag;
+  if (!drag || drag.pointerId !== event.pointerId) return;
+  const active = drag.active;
+  const target = drag.target;
+  const memberId = drag.member.id;
+  cancelDrag();
+  if (active) {
+    event.preventDefault();
+    if (target) runAction("move", memberId, target);
   }
 }
-function cancelHold(){
-  if(!gesture)return;
-  clearTimeout(gesture.hold);if(gesture.ghost)gesture.ghost.remove();
-  gesture.item.style.opacity="";document.querySelectorAll(".channel.drop").forEach(node=>node.classList.remove("drop"));
-  gesture=null;
+function cancelDrag() {
+  const drag = state.drag;
+  if (!drag) return;
+  clearTimeout(drag.timer);
+  drag.ghost?.remove();
+  drag.handle.closest(".member-row")?.classList.remove("drag-source");
+  document.body.classList.remove("dragging");
+  document.querySelectorAll(".channel.drop").forEach(node => node.classList.remove("drop"));
+  state.drag = null;
+  try {
+    if (drag.handle.hasPointerCapture(drag.pointerId)) drag.handle.releasePointerCapture(drag.pointerId);
+  } catch { /* already released */ }
 }
-function openMember(member,channel){
-  state.selected={member,channel};text("dialogName",member.name);text("dialogChannel",channel.name);text("dialogError","");
-  $("dialogAvatar").src=safeAvatar(member.avatar)||"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='52' height='52'%3E%3Crect width='52' height='52' fill='%23383a3f'/%3E%3C/svg%3E";
-  const select=$("targetChannel");select.replaceChildren();
-  state.channels.filter(c=>String(c.id)!==String(channel.id)).forEach(c=>{
-    const option=el("option","",c.name);option.value=String(c.id);select.append(option);
-  });
-  $("move").disabled=select.options.length===0;
-  text("mute",member.server_muted?"Server-Mute aufheben":"Serverseitig stummschalten");
-  $("memberDialog").showModal();
+async function refresh() {
+  if (!state.loggedIn || state.refreshing || state.drag || state.pending.size) return;
+  state.refreshing = true;
+  try {
+    const result = await request("/api/voice");
+    if (!Array.isArray(result.channels)) throw new Error("Bot-Antwort ohne Sprachkanäle.");
+    if (state.drag || state.pending.size) return; // A drag has started since fetch began.
+    state.channels = result.channels.filter(c => c && Array.isArray(c.members));
+    state.guild = result.guild || null;
+    text("updated", "Stand " + new Date().toLocaleTimeString("de-DE", {hour: "2-digit", minute: "2-digit", second: "2-digit"}));
+    connected(true);
+    notice("");
+    render();
+  } catch (error) {
+    connected(false);
+    notice(error.message);
+    if (error.message === "Bitte anmelden.") {
+      state.loggedIn = false;
+      loginScreen(true);
+    }
+  } finally {
+    state.refreshing = false;
+  }
 }
-async function runAction(action,memberId,channelId){
-  if(state.busy)return;
-  state.busy=true;try{
-    await api("/api/voice",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({action,member_id:String(memberId),channel_id:channelId?String(channelId):null})});
-    toast(action==="move"?"Mitglied verschoben.":action==="disconnect"?"Mitglied entfernt.":"Stummschaltung geändert.");
-    if($("memberDialog").open)$("memberDialog").close();
+async function begin() {
+  try {
+    const session = await request("/api/auth");
+    state.loggedIn = session.authenticated === true;
+    loginScreen(!state.loggedIn);
+    if (!session.configured) text("authError", "Das Dashboard ist noch nicht fertig eingerichtet.");
+    if (state.loggedIn) await refresh();
+  } catch {
+    loginScreen(true);
+    text("authError", "Website-Backend nicht erreichbar.");
+  }
+  setInterval(() => {
+    if (state.loggedIn && !document.hidden) refresh();
+  }, 4000);
+}
+$("authForm").addEventListener("submit", async event => {
+  event.preventDefault();
+  text("authError", "");
+  try {
+    await request("/api/auth", {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({password: $("password").value})
+    });
+    $("password").value = "";
+    state.loggedIn = true;
+    loginScreen(false);
     await refresh();
-  }catch(error){text("dialogError",error.message);toast(error.message)}
-  finally{state.busy=false}
-}
-async function refresh(){
-  if(!state.loggedIn)return;
-  try{
-    const result=await api("/api/voice");
-    if(!Array.isArray(result.channels))throw new Error("Bot-Antwort ohne Kanäle.");
-    state.channels=result.channels.filter(c=>c&&Array.isArray(c.members));
-    state.guild=result.guild;
-    text("updated","Zuletzt: "+new Date().toLocaleTimeString("de-DE",{hour:"2-digit",minute:"2-digit"}));
-    setStatus(true);message("");render();
-  }catch(error){
-    setStatus(false);message(error.message);
-    if(error.message==="Bitte anmelden."){state.loggedIn=false;logInScreen(true)}
+  } catch (error) {
+    text("authError", error.message);
   }
-}
-async function start(){
-  try{const result=await api("/api/auth");state.loggedIn=result.authenticated;logInScreen(!result.authenticated);
-    if(!result.configured)text("authError","Der Zugang wurde noch nicht in Vercel konfiguriert.");
-    if(result.authenticated)await refresh();
-  }catch{logInScreen(true);text("authError","Website-Backend ist gerade nicht erreichbar.")}
-  setInterval(()=>{if(state.loggedIn && !document.hidden && !state.busy)refresh()},4000);
-}
-$("authForm").addEventListener("submit",async event=>{
-  event.preventDefault();text("authError","");
-  try{await api("/api/auth",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({password:$("password").value})});
-    $("password").value="";state.loggedIn=true;logInScreen(false);await refresh();
-  }catch(error){text("authError",error.message)}
 });
-$("logout").addEventListener("click",async()=>{await api("/api/auth",{method:"DELETE"}).catch(()=>{});state.loggedIn=false;state.channels=[];render();setStatus(false);logInScreen(true)});
-$("refresh").addEventListener("click",refresh);
-$("dialogClose").addEventListener("click",()=>$("memberDialog").close());
-$("move").addEventListener("click",()=>{if(state.selected)runAction("move",state.selected.member.id,$("targetChannel").value)});
-$("mute").addEventListener("click",()=>{if(state.selected)runAction(state.selected.member.server_muted?"unmute":"mute",state.selected.member.id)});
-$("disconnect").addEventListener("click",()=>{if(state.selected && confirm(state.selected.member.name+" wirklich aus dem Talk entfernen?"))runAction("disconnect",state.selected.member.id)});
-document.addEventListener("visibilitychange",()=>{if(!document.hidden && state.loggedIn)refresh()});
-start();
+$("logout").addEventListener("click", async () => {
+  cancelDrag();
+  await request("/api/auth", {method: "DELETE"}).catch(() => {});
+  state.loggedIn = false;
+  state.channels = [];
+  state.guild = null;
+  connected(false);
+  render();
+  loginScreen(true);
+});
+$("refresh").addEventListener("click", () => refresh());
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden && state.loggedIn) refresh();
+});
+begin();
