@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#09090b"><meta name="description" content="Privates CloudTIX Voice Dashboard">
+<title>CloudTIX · Voice Control</title><link rel="stylesheet" href="/styles.css"><script src="/app.js" defer></script>
+</head>
+<body>
+<div class="ambient a"></div><div class="ambient b"></div>
+<div class="layout">
+<aside class="sidebar">
+ <div class="brand"><span class="brand-mark">☁</span><div><strong>CloudTIX</strong><small>PERSONAL CONTROL</small></div></div>
+ <div class="nav-caption">WORKSPACE</div><div class="nav active">◉ <span>Voice Dashboard</span></div>
+ <div class="nav-caption second">SICHERHEIT</div><div class="nav low">⚿ <span>Privater Zugang</span></div>
+ <div class="bot-info"><span class="live-dot"></span><div><strong>CloudTIX Bridge</strong><small id="bridgeLabel">Nicht verbunden</small></div></div>
+</aside>
+<main class="main">
+ <header class="topbar"><span class="breadcrumb">Workspace <span>/</span> <strong>Voice Control</strong></span><div class="header-right"><span class="private-badge"><span class="live-dot"></span> PRIVATE ACCESS</span><button id="logout" title="Abmelden" aria-label="Abmelden" class="icon-button">⏻</button></div></header>
+ <div class="container">
+  <div class="eyebrow">VOICE MANAGEMENT <span class="dash"></span> LIVE</div>
+  <div class="intro"><div><h1>Dein Sprachbereich<span class="period">.</span></h1><p>Alle Talks im Blick. Mitglieder halten und in andere Talks ziehen.</p></div><button id="refresh" class="refresh">↻ <span>Aktualisieren</span></button></div>
+  <section class="stats" aria-label="Live-Statistiken">
+   <div class="stat"><div class="stat-top">AKTIVE MITGLIEDER <span>♧</span></div><strong id="membersTotal">—</strong><small><span class="live-dot"></span> Im Sprachchat</small></div>
+   <div class="stat"><div class="stat-top">SPRACHKANÄLE <span>▤</span></div><strong id="channelsTotal">—</strong><small>Dein ausgewählter Server</small></div>
+   <div class="stat"><div class="stat-top">VERBINDUNG <span>⌁</span></div><strong class="status" id="connection">Offline</strong><small id="updated">Noch keine Daten</small></div>
+  </section>
+  <section class="section-head"><div><h2>◖)) &nbsp; Sprachkanäle <span id="channelBadge" class="count">0</span></h2><p>Live-Übersicht · Aktualisierung ungefähr alle 4 Sekunden</p></div><span class="drag-label">☝ Halten &amp; ziehen</span></section>
+  <div id="notice" class="notice" role="status">Melde dich an, um deine Sprachkanäle zu sehen.</div>
+  <section id="channels" class="channels" aria-label="Sprachkanäle"></section>
+  <footer>CloudTIX Personal Voice · Nur autorisierte Aktionen auf deinem Server</footer>
+ </div>
+</main>
+</div>
+<div class="auth" id="authScreen">
+ <div class="auth-card"><span class="auth-logo">☁</span><div class="eyebrow">PRIVATE WORKSPACE</div><h2>Willkommen zurück<span class="period">.</span></h2><p>Dein persönliches CloudTIX Voice Dashboard.</p>
+ <form id="authForm"><label for="password">Dashboard-Kennwort</label><input id="password" type="password" autocomplete="current-password" minlength="20" placeholder="Dein persönliches Kennwort" required><button class="primary" type="submit">Sicher anmelden <span>→</span></button></form>
+ <div id="authError" class="error" role="alert"></div><small>Geschützte Sitzung · kein Discord-User-Token</small></div>
+</div>
+<dialog id="memberDialog" class="dialog">
+ <div class="dialog-top"><span>MITGLIED VERWALTEN</span><button id="dialogClose" aria-label="Schließen">✕</button></div>
+ <div class="dialog-person"><img id="dialogAvatar" alt="" width="52" height="52"><div><strong id="dialogName"></strong><small id="dialogChannel"></small></div></div>
+ <label for="targetChannel">In anderen Talk verschieben</label><div class="dialog-move"><select id="targetChannel"></select><button id="move" class="primary small">Verschieben</button></div>
+ <div class="dialog-buttons"><button id="mute">Stumm / Entstummen</button><button id="disconnect" class="danger">Aus Talk entfernen</button></div><p id="dialogError" class="error"></p>
+</dialog>
+<div id="toast" class="toast" role="status"></div>
+</body></html>
