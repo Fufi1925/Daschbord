@@ -12,7 +12,7 @@ function boot(storage = {}, mockFetch = async () => ({ok: true, json: async () =
     if (!elements.has(id)) elements.set(id, {
       textContent: "", value: "", checked: false, disabled: false,
       classList: {toggle() {}, add() {}, remove() {}},
-      replaceChildren() {},
+      replaceChildren() { this.replacements = (this.replacements || 0) + 1; },
       setAttribute() {},
       showModal() { this.open = true; },
       close() { this.open = false; },
@@ -237,4 +237,18 @@ test("server selection loads independently and sound API failures preserve the s
   assert.match(runInContext("state.soundboard.error",context),/Invalid or expired/);
   handlers.get("soundboardFavoritesTab:click")();
   assert.equal(runInContext("state.soundboard.view",context),"favorites");
+});
+
+
+test("frequent voice refreshes do not rebuild soundboard select or favorite cards", () => {
+  const HOME = "1478393424032960686", TALK = "1333333333333333333";
+  const {context,element} = boot();
+  runInContext('state.loggedIn=true;state.guild={id:"'+HOME+'",name:"Heimat"};' +
+    'state.channels=[{id:"'+TALK+'",name:"Talk",members:[]}];',context);
+  runInContext("updateSoundboardChannels()",context);
+  const once = element("soundboardChannel").replacements;
+  runInContext("updateSoundboardChannels()",context);
+  assert.equal(element("soundboardChannel").replacements,once);
+  runInContext('state.channels=[{id:"'+TALK+'",name:"Talk umbenannt",members:[]}];updateSoundboardChannels()',context);
+  assert.equal(element("soundboardChannel").replacements,once+1);
 });
