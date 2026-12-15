@@ -3,6 +3,7 @@ import { X509Certificate } from "node:crypto";
 import { authenticated, voiceReady, checkOrigin, assertion, apiOrigin, json } from "./_core.js";
 
 const snowflake = /^[1-9]\d{16,19}$/;
+const soundId = /^[1-9]\d{0,19}$/;
 const actions = new Set(["move","mute","unmute","deafen","undeafen","disconnect"]);
 const maxReplyBytes = 2 * 1024 * 1024;
 
@@ -69,14 +70,26 @@ export default async function handler(req,res) {
   const guild = process.env.VOICE_GUILD_ID;
   let path = "/api/v1/personal-voice/" + guild;
   let body = "";
+  if (req.method === "GET" && req.query?.view === "sounds") {
+    path += "/sounds";
+    if (req.query?.refresh === "1") path += "?refresh=1";
+  }
   if (req.method === "POST") {
     const data = req.body && typeof req.body === "object" ? req.body : {};
-    if (!actions.has(data.action) || !snowflake.test(String(data.member_id || "")) ||
-       (data.action === "move" && !snowflake.test(String(data.channel_id || "")))) {
-      return json(res,400,{error:"Ungültige Aktion oder Discord-ID."});
+    if (data.action === "play_sound") {
+      if (!soundId.test(String(data.sound_id || "")) || !snowflake.test(String(data.channel_id || ""))) {
+        return json(res,400,{error:"Ungültiger Sound oder Sprachkanal."});
+      }
+      path += "/sounds/" + String(data.sound_id) + "/play";
+      body = JSON.stringify({channel_id: String(data.channel_id)});
+    } else {
+      if (!actions.has(data.action) || !snowflake.test(String(data.member_id || "")) ||
+         (data.action === "move" && !snowflake.test(String(data.channel_id || "")))) {
+        return json(res,400,{error:"Ungültige Aktion oder Discord-ID."});
+      }
+      path += "/members/" + data.member_id;
+      body = JSON.stringify({action:data.action,channel_id:data.action === "move" ? data.channel_id : null});
     }
-    path += "/members/" + data.member_id;
-    body = JSON.stringify({action:data.action,channel_id:data.action === "move" ? data.channel_id : null});
   }
   try {
     const reply = await cloudtixRequest(path,req.method,body);
