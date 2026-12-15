@@ -71,17 +71,35 @@ export default async function handler(req,res) {
   let path = "/api/v1/personal-voice/" + guild;
   let body = "";
   if (req.method === "GET" && req.query?.view === "sounds") {
-    path += "/sounds";
-    if (req.query?.refresh === "1") path += "?refresh=1";
+    const source = req.query?.source;
+    if (source && source !== "default" && !snowflake.test(String(source))) {
+      return json(res,400,{error:"Ungültiger Soundboard-Server."});
+    }
+    const query = new URLSearchParams();
+    if (source) query.set("source_guild_id", String(source));
+    if (req.query?.refresh === "1") query.set("refresh", "true");
+    path += "/sounds" + (query.size ? "?" + query.toString() : "");
   }
   if (req.method === "POST") {
     const data = req.body && typeof req.body === "object" ? req.body : {};
     if (data.action === "play_sound") {
-      if (!soundId.test(String(data.sound_id || "")) || !snowflake.test(String(data.channel_id || ""))) {
-        return json(res,400,{error:"Ungültiger Sound oder Sprachkanal."});
+      const source = data.source_guild_id;
+      if (!soundId.test(String(data.sound_id || "")) || !snowflake.test(String(data.channel_id || "")) ||
+          (source && source !== "default" && !snowflake.test(String(source)))) {
+        return json(res,400,{error:"Ungültiger Sound, Server oder Sprachkanal."});
       }
       path += "/sounds/" + String(data.sound_id) + "/play";
-      body = JSON.stringify({channel_id: String(data.channel_id)});
+      body = JSON.stringify({
+        channel_id: String(data.channel_id), source_guild_id: source ? String(source) : null
+      });
+    } else if (data.action === "create_channel") {
+      const name = typeof data.name === "string" ? data.name.trim() : "";
+      const limit = Number(data.user_limit);
+      if (!name || name.length > 60 || !Number.isSafeInteger(limit) || limit < 0 || limit > 99) {
+        return json(res,400,{error:"Ungültiger Kanalname oder Teilnehmerlimit."});
+      }
+      path += "/channels";
+      body = JSON.stringify({name, user_limit: limit});
     } else {
       if (!actions.has(data.action) || !snowflake.test(String(data.member_id || "")) ||
          (data.action === "move" && !snowflake.test(String(data.channel_id || "")))) {
