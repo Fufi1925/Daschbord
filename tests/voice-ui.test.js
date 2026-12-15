@@ -254,3 +254,56 @@ test("frequent voice refreshes do not rebuild soundboard select or favorite card
   runInContext('state.channels=[{id:"'+TALK+'",name:"Talk umbenannt",members:[]}];updateSoundboardChannels()',context);
   assert.equal(element("soundboardChannel").replacements,once+1);
 });
+
+
+test("all-servers mode combines paginated guild sounds and plays with the real source ID", async () => {
+  const HOME = "1478393424032960686", REMOTE = "1530378233579704370";
+  const TALK = "1333333333333333333";
+  const requests = [];
+  const posts = [];
+  const respond = data => ({ok:true,async json(){return data;}});
+  const fetcher = async (path,options={}) => {
+    requests.push(path);
+    if (path === "/api/auth") return respond({authenticated:false,configured:true});
+    if (path === "/api/voice?view=sources") return respond({sources:[
+      {id:"default",name:"Discord"}, {id:HOME,name:"Heimat"},{id:REMOTE,name:"Quellserver"}
+    ],bot_channel_id:TALK});
+    if (path === "/api/voice?view=sounds&source=all&cursor=0") return respond({
+      sounds:[
+        {id:"100",name:"Standard",emoji_name:"⭐",source_guild_id:"default",source_name:"Discord"},
+        {id:"555555555555555555",name:"Eigener",emoji_name:"🔔",source_guild_id:HOME,source_name:"Heimat"}
+      ],scanned_sources:2,total_sources:3,unavailable_sources:0,next_cursor:"2"
+    });
+    if (path === "/api/voice?view=sounds&source=all&cursor=2") return respond({
+      sounds:[{id:"555555555555555555",name:"Externer",emoji_name:"🎵",
+        source_guild_id:REMOTE,source_name:"Quellserver"}],
+      scanned_sources:3,total_sources:3,unavailable_sources:0,next_cursor:null
+    });
+    if (path === "/api/voice" && options.method === "POST") {
+      posts.push(JSON.parse(options.body));
+      return respond({ok:true,bot_channel_id:TALK});
+    }
+    throw new Error("Unbekannte Route: "+path);
+  };
+  const {context,handlers,store} = boot({},fetcher);
+  await new Promise(resolve=>setImmediate(resolve));
+  runInContext('state.loggedIn=true;state.guild={id:"'+HOME+'",name:"Heimat"};' +
+    'state.channels=[{id:"'+TALK+'",name:"Talk",members:[]}];' +
+    'state.soundboard.channelId="'+TALK+'";',context);
+  await runInContext("loadSoundboardSources()",context);
+  assert.equal(runInContext('state.soundboard.sources.filter(s=>s.id==="all").length',context),1);
+  handlers.get("soundboardAllServers:click")();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.ok(requests.includes("/api/voice?view=sounds&source=all&cursor=0"));
+  assert.ok(requests.includes("/api/voice?view=sounds&source=all&cursor=2"));
+  assert.equal(runInContext("state.soundboard.sounds.length",context),3);
+  assert.equal(runInContext('state.soundboard.view',context),"browse");
+  assert.equal(runInContext('state.soundboard.sounds[2].source_guild_id',context),REMOTE);
+  runInContext('toggleSoundFavorite(state.soundboard.sounds[2], "'+REMOTE+'")',context);
+  const favorites = JSON.parse(store["cloudtix.voice.sound-favorites.v1"]);
+  assert.equal(favorites[0].source_guild_id,REMOTE);
+  await runInContext('playSound(state.soundboard.favorites[0])',context);
+  assert.equal(posts.length,1);
+  assert.equal(posts[0].source_guild_id,REMOTE);
+  assert.equal(posts[0].channel_id,TALK);
+});
