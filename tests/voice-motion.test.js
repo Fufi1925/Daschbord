@@ -43,5 +43,5 @@ test("toast is right aligned and themed with entrance/exit and reduced motion",(
   assert.match(css,/prefers-reduced-motion:reduce/);
   assert.match(css,/\.member-row\.voice-member-enter/);
   assert.match(css,/\.member-row\.voice-member-leave/);
-  assert.match(html,/apple-motion-11/);
+  assert.match(html,/voice-motion-12/);
 });
