@@ -6,26 +6,16 @@
   <meta name="theme-color" content="#111214">
   <meta name="description" content="CloudTIX Voice Control – privates Sprachkanal-Dashboard">
   <title>CloudTIX · Voice Control</title>
-  <link rel="stylesheet" href="/styles.css?v=voice-settings-13-ui15">
-  <script src="/app.js?v=voice-settings-13-ui15" defer></script>
+  <link rel="stylesheet" href="/styles.css?v=voice-settings-13-ui16">
+  <script src="/app.js?v=voice-settings-13-ui16" defer></script>
 </head>
 <body>
 <div class="layout">
-  <aside class="sidebar">
-    <div class="brand">
-      <div class="brand-icon" aria-hidden="true">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M7.5 18.5h9a4.5 4.5 0 0 0 .45-8.98A6 6 0 0 0 5.2 11.6 3.5 3.5 0 0 0 7.5 18.5Z"/></svg>
-      </div>
-      <div><strong>CloudTIX</strong><small>VOICE CONTROL</small></div>
-    </div>
-    <div class="sidebar-section">DEIN WORKSPACE</div>
-    <button type="button" class="nav active" id="navVoice" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10v4m4-8v12m4-15v18m4-15v12m4-8v4"/></svg><span>Sprachkanäle</span><span class="nav-dot"></span></button>
-    <button type="button" class="nav" id="navInsights"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19V9m5 10V4m5 15v-7m5 7V7"/></svg><span>Übersicht</span><span class="nav-dot"></span></button>
-    <button type="button" class="nav" id="navSettings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.8 1.8 0 0 0 .36 2l-1.6 1.6a1.8 1.8 0 0 0-2-.36 1.8 1.8 0 0 0-1.1 1.67V21h-2.26v-1.1a1.8 1.8 0 0 0-1.1-1.67 1.8 1.8 0 0 0-2 .36L8.1 17a1.8 1.8 0 0 0 .36-2 1.8 1.8 0 0 0-1.67-1.1H5.7v-2.26h1.1a1.8 1.8 0 0 0 1.67-1.1 1.8 1.8 0 0 0-.36-2l1.6-1.6a1.8 1.8 0 0 0 2 .36 1.8 1.8 0 0 0 1.1-1.67V4.5h2.26v1.1a1.8 1.8 0 0 0 1.1 1.67 1.8 1.8 0 0 0 2-.36l1.6 1.6a1.8 1.8 0 0 0-.36 2 1.8 1.8 0 0 0 1.67 1.1H21v2.26h-1.1A1.8 1.8 0 0 0 19.4 15Z"/></svg><span>Einstellungen</span><span class="nav-dot"></span></button>
-    <div class="side-bottom">
-      <div class="bridge"><span class="status-dot" id="sideDot"></span><div><strong>CloudTIX Bridge</strong><small id="bridgeLabel">Verbindung wird geprüft</small></div></div>
-      <div class="private-line"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>Privater Zugriff</div>
-    </div>
+  <aside class="sidebar" aria-label="CloudTIX Navigation">
+    <div class="brand"><div class="brand-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.5 18.5h9a4.5 4.5 0 0 0 .45-8.98A6 6 0 0 0 5.2 11.6 3.5 3.5 0 0 0 7.5 18.5Z"/></svg></div><div><strong>CloudTIX</strong><small>Voice Control</small></div></div>
+    <div class="sidebar-workspace"><span class="sidebar-caption">Verbundener Server</span><div class="sidebar-server"><span id="sidebarGuildInitial" class="sidebar-server-icon" aria-hidden="true">–</span><strong id="sidebarGuild">Kein Server verbunden</strong></div><div class="sidebar-metrics"><div><strong id="sidebarVoiceCount">0</strong><small>Im Talk</small></div><div><strong id="sidebarChannelCount">0/0</strong><small>Talks belegt</small></div></div></div>
+    <nav class="sidebar-navigation" aria-label="Dashboard-Bereiche"><span class="sidebar-caption">Dashboard</span><button type="button" class="nav active" id="navVoice" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10v4m4-7v10m4-14v18m4-14v10m4-7v4"/></svg><span>Sprachkanäle</span><span class="nav-marker" aria-hidden="true"></span></button><button type="button" class="nav" id="navInsights"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="12" width="4" height="9" rx="1"/><rect x="10" y="3" width="4" height="18" rx="1"/><rect x="17" y="8" width="4" height="13" rx="1"/></svg><span>Übersicht</span><span class="nav-marker" aria-hidden="true"></span></button><button type="button" class="nav" id="navSettings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="2.5" fill="#17181c"/><circle cx="15" cy="17" r="2.5" fill="#17181c"/></svg><span>Einstellungen</span><span class="nav-marker" aria-hidden="true"></span></button></nav>
+    <div class="side-bottom"><div class="sidebar-connection" id="sidebarConnection"><span class="status-dot" id="sideDot"></span><div><strong>Discord Bridge</strong><small id="bridgeLabel">Verbindung wird geprüft</small></div></div><div class="private-line"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>Privater Zugriff</div></div>
   </aside>
 
   <main class="main">
@@ -40,11 +30,7 @@
     </header>
 
     <div class="content">
-      <nav class="mobile-view-tabs" aria-label="Dashboard-Bereiche">
-        <button id="mobileVoice" type="button" class="active" aria-current="page">Sprachkanäle</button>
-        <button id="mobileInsights" type="button">Übersicht</button>
-        <button id="mobileSettings" type="button">Einstellungen</button>
-      </nav>
+      <nav class="mobile-view-tabs" aria-label="Dashboard-Bereiche"><button type="button" class="nav active" id="mobileVoice" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10v4m4-7v10m4-14v18m4-14v10m4-7v4"/></svg><span>Sprachkanäle</span><span class="nav-marker" aria-hidden="true"></span></button><button type="button" class="nav" id="mobileInsights"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="12" width="4" height="9" rx="1"/><rect x="10" y="3" width="4" height="18" rx="1"/><rect x="17" y="8" width="4" height="13" rx="1"/></svg><span>Übersicht</span><span class="nav-marker" aria-hidden="true"></span></button><button type="button" class="nav" id="mobileSettings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="2.5" fill="#17181c"/><circle cx="15" cy="17" r="2.5" fill="#17181c"/></svg><span>Einstellungen</span><span class="nav-marker" aria-hidden="true"></span></button></nav>
       <div id="voiceView">
       <div class="heading-row">
         <div>
