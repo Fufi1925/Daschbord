@@ -119,6 +119,7 @@ function restorePreferences() {
 }
 const state = {
   channels: [], guild: null, loggedIn: false, refreshing: false, voiceError: "",
+  analytics: {guildId:"",points:[],range:"1h",metric:"people",storageOK:true,chartSignature:"",liveSignature:""},
   pending: new Set(), drag: null, toastTimer: null, activeTab: "voice",
   voiceSeen: false, voiceEntering: new Set(), voiceLeaving: new Set(),
   voiceJoining: new Set(), voiceMoving: new Set(),
@@ -488,103 +489,236 @@ function showTab(next) {
   if (target === "settings") renderSettings();
   if (target === "voice" && previous !== target && state.prefs.autoRefresh && !document.hidden) refresh();
 }
+
+const HISTORY_KEY = "cloudtix.voice.analytics.v1.";
+const HISTORY_TTL = 7 * 86400000;
+const HISTORY_MINUTE = 60000;
+const HISTORY_RANGES = Object.freeze({"1h":3600000,"24h":86400000,"7d":HISTORY_TTL});
+function cleanHistory(raw, now) {
+  if (!Array.isArray(raw)) return [];
+  const byMinute = new Map();
+  for (const p of raw.slice(-10081)) {
+    if (!Array.isArray(p) || p.length !== 5 || !p.every(Number.isSafeInteger)) continue;
+    const [t,people,occupied,total,bots] = p;
+    if (t < now-HISTORY_TTL || t > now || people<0 || occupied<0 || total<occupied || bots<0 || people>100000 || total>100000 || bots>100000) continue;
+    byMinute.set(Math.floor(t/HISTORY_MINUTE),p);
+  }
+  return [...byMinute.values()].sort((a,b)=>a[0]-b[0]).slice(-10080);
+}
+function snapshotCounts(channels) {
+  let people=0,bots=0,occupied=0;
+  for (const c of channels) {
+    if(c.members.length) occupied++;
+    for(const m of c.members) {if(m.bot)bots++;else people++;}
+  }
+  return [people,occupied,channels.length,bots];
+}
+function appendHistory(points, now, counts) {
+  const cutoff=now-HISTORY_TTL;
+  const kept=points.filter(p=>p[0]>=cutoff && p[0]<=now);
+  const last=kept[kept.length-1];
+  if(last && Math.floor(last[0]/HISTORY_MINUTE)===Math.floor(now/HISTORY_MINUTE)) return {points:kept,added:false};
+  kept.push([now,...counts]);
+  return {points:kept.slice(-10080),added:true};
+}
+function loadHistory(guildId, now) {
+  const id=String(guildId||"");
+  if(!/^\d{1,20}$/.test(id))return;
+  if(state.analytics.guildId===id)return;
+  state.analytics.guildId=id;
+  state.analytics.points=[];
+  state.analytics.storageOK=true;
+  state.analytics.chartSignature="";
+  try {state.analytics.points=cleanHistory(JSON.parse(localStorage.getItem(HISTORY_KEY+id)||"[]"),now);}
+  catch {state.analytics.storageOK=false;}
+}
+function recordHistory(now) {
+  loadHistory(state.guild?.id,now);
+  if(!state.analytics.guildId || state.analytics.guildId!==String(state.guild?.id))return;
+  const result=appendHistory(state.analytics.points,now,snapshotCounts(state.channels));
+  state.analytics.points=result.points;
+  if(result.added){
+    try {localStorage.setItem(HISTORY_KEY+state.analytics.guildId,JSON.stringify(result.points));state.analytics.storageOK=true;}
+    catch {state.analytics.storageOK=false;}
+  }
+}
+function historyWindow(points, now, range) {
+  const start=now-(HISTORY_RANGES[range]||HISTORY_RANGES["1h"]);
+  return points.filter(p=>p[0]>=start && p[0]<=now);
+}
+function historySeries(points, range, metric) {
+  const index=metric==="channels"?2:1;
+  const step=range==="7d"?20*HISTORY_MINUTE:range==="24h"?5*HISTORY_MINUTE:HISTORY_MINUTE;
+  const segments=[];
+  let segment=[],bucket=null,previous=null;
+  function flush(){if(bucket){segment.push({t:bucket.t,v:bucket.sum/bucket.n});bucket=null;}}
+  for(const p of points){
+    if(previous!==null && p[0]-previous>2*HISTORY_MINUTE){flush();if(segment.length)segments.push(segment);segment=[];}
+    const key=Math.floor(p[0]/step);
+    if(bucket && bucket.key!==key)flush();
+    if(!bucket)bucket={key,t:p[0],sum:0,n:0};
+    bucket.sum+=p[index];bucket.n++;previous=p[0];
+  }
+  flush();if(segment.length)segments.push(segment);
+  return segments;
+}
+function statusCounts(humans) {
+  const counts=[0,0,0,0];
+  for(const m of humans){
+    if(m.self_deafened===true||m.server_deafened===true||m.deafened===true)counts[2]++;
+    else if(m.self_muted===true||m.server_muted===true||m.muted===true)counts[1]++;
+    else if(m.muted===false||(m.self_muted===false&&m.server_muted===false&&m.self_deafened===false&&m.server_deafened===false))counts[0]++;
+    else counts[3]++;
+  }
+  return counts;
+}
+
+function svgNode(tag, attrs={},value) {
+  const n=document.createElementNS("http://www.w3.org/2000/svg",tag);
+  for(const [k,v] of Object.entries(attrs))n.setAttribute(k,String(v));
+  if(value!==undefined)n.textContent=String(value);
+  return n;
+}
+function formatHistoryTime(t, range) {
+  return new Date(t).toLocaleString("de-DE",range==="7d"?{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"}:{hour:"2-digit",minute:"2-digit"});
+}
+function renderHistoryChart() {
+  const analytics=state.analytics;
+  const now=Math.floor(Date.now()/HISTORY_MINUTE)*HISTORY_MINUTE+HISTORY_MINUTE-1;
+  const range=analytics.range, metric=analytics.metric;
+  const points=historyWindow(analytics.points,now,range);
+  const index=metric==="channels"?2:1;
+  const max=points.length?Math.max(...points.map(p=>p[index])):null;
+  const average=points.length?points.reduce((s,p)=>s+p[index],0)/points.length:null;
+  text("analyticsPeak",max===null?"—":max);
+  text("analyticsAverage",average===null?"—":average.toLocaleString("de-DE",{maximumFractionDigits:1}));
+  text("analyticsSamples",points.length.toLocaleString("de-DE"));
+  text("analyticsStorage",!analytics.guildId?"Noch keine Messungen":analytics.storageOK?"Lokal gespeichert · bis zu 7 Tage":"Nur in dieser Sitzung · Browserspeicher nicht verfügbar");
+  text("analyticsCoverage",points.length?"Erste Messung "+new Date(points[0][0]).toLocaleString("de-DE",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"})+" · Messabstand ca. 1 Minute":"Verlauf beginnt mit dem ersten erfolgreichen Abruf.");
+  const sig=JSON.stringify([range,metric,now,points]);
+  if(analytics.chartSignature===sig)return;
+  analytics.chartSignature=sig;
+  const root=$("analyticsChart"),empty=$("analyticsChartEmpty"),scrub=$("analyticsScrub");
+  empty.hidden=points.length>0;
+  root.hidden=!points.length;
+  scrub.hidden=!points.length;
+  root.replaceChildren();
+  text("analyticsPoint","—");
+  if(!points.length)return;
+  const width=760,height=260,left=43,right=18,top=14,bottom=37;
+  const plotW=width-left-right,plotH=height-top-bottom;
+  const start=now-HISTORY_RANGES[range];
+  const ceiling=Math.max(4,Math.ceil(max/4)*4);
+  const x=t=>left+Math.max(0,Math.min(1,(t-start)/(now-start)))*plotW;
+  const y=v=>top+plotH-Math.max(0,Math.min(1,v/ceiling))*plotH;
+  const chart=svgNode("svg",{viewBox:"0 0 "+width+" "+height,role:"img","aria-label":(metric==="channels"?"Belegte Kanäle":"Mitglieder im Talk")+" im gewählten Zeitraum"});
+  for(let i=0;i<=4;i++){
+    const value=ceiling*i/4,yy=y(value);
+    chart.append(svgNode("line",{x1:left,y1:yy,x2:width-right,y2:yy,class:"analytics-gridline"}),svgNode("text",{x:left-9,y:yy+4,"text-anchor":"end",class:"analytics-axis"},value));
+  }
+  for(let i=0;i<=4;i++){
+    const xx=left+plotW*i/4;
+    chart.append(svgNode("text",{x:xx,y:height-10,"text-anchor":i===0?"start":i===4?"end":"middle",class:"analytics-axis"},formatHistoryTime(start+(now-start)*i/4,range)));
+  }
+  for(const seg of historySeries(points,range,metric)){
+    if(seg.length===1){chart.append(svgNode("circle",{cx:x(seg[0].t),cy:y(seg[0].v),r:3.5,class:"analytics-dot"}));continue;}
+    const path=seg.map((p,i)=>(i?"L":"M")+x(p.t).toFixed(2)+" "+y(p.v).toFixed(2)).join(" ");
+    chart.append(svgNode("path",{d:path+" L"+x(seg[seg.length-1].t)+" "+y(0)+" L"+x(seg[0].t)+" "+y(0)+" Z",class:"analytics-area"}));
+    chart.append(svgNode("path",{d:path,class:"analytics-line",pathLength:1}));
+  }
+  const cursor=svgNode("g",{class:"analytics-cursor"});
+  const guide=svgNode("line",{y1:top,y2:y(0),class:"analytics-guide"});
+  const dot=svgNode("circle",{r:4.5,class:"analytics-cursor-dot"});
+  cursor.append(guide,dot);chart.append(cursor);
+  const select=i=>{
+    const point=points[Math.max(0,Math.min(points.length-1,Number(i)||0))];
+    guide.setAttribute("x1",x(point[0]));guide.setAttribute("x2",x(point[0]));
+    dot.setAttribute("cx",x(point[0]));dot.setAttribute("cy",y(point[index]));
+    text("analyticsPoint",formatHistoryTime(point[0],range)+" · "+point[index]+" "+(metric==="channels"?"belegte Kanäle":"Mitglieder"));
+  };
+  root.append(chart);
+  const input=$("analyticsPointRange");
+  input.max=String(points.length-1);input.value=String(points.length-1);
+  input.oninput=()=>select(input.value);
+  chart.addEventListener("pointermove",e=>{
+    const rect=chart.getBoundingClientRect();if(!rect.width)return;
+    const target=start+Math.max(0,Math.min(1,((e.clientX-rect.left)*width/rect.width-left)/plotW))*(now-start);
+    let lo=0,hi=points.length-1;while(lo<hi){const mid=(lo+hi)>>1;if(points[mid][0]<target)lo=mid+1;else hi=mid;}
+    if(lo>0&&Math.abs(points[lo-1][0]-target)<Math.abs(points[lo][0]-target))lo--;
+    input.value=String(lo);select(lo);
+  });
+  select(input.value);
+}
 function insightEntry(label, sub, count, max) {
-  const entry = el("div", "insight-entry");
-  const row = el("div", "insight-row");
-  const title = el("div", "insight-identity");
-  title.append(el("span", "label-main", label), el("span", "label-sub", sub));
-  row.append(title, el("span", "row-meta", String(count)));
-  entry.append(row);
-  const bar = el("div", "insight-bar");
-  const fill = el("div", "insight-bar-fill");
-  fill.style.width = (max > 0 ? Math.max(0, Math.min(100, 100 * count / max)) : 0) + "%";
-  bar.append(fill);
-  entry.append(bar);
-  return entry;
+  const entry=el("div","analytics-bar-row");
+  const title=el("div","analytics-bar-label");
+  title.append(el("strong","",label),el("small","",sub),el("span","analytics-bar-value",String(count)));
+  const bar=el("div","analytics-bar-track");
+  const fill=el("div","analytics-bar-fill");
+  fill.style.setProperty("--bar-width",(max>0?Math.min(100,100*count/max):0)+"%");
+  bar.append(fill);entry.append(title,bar);return entry;
 }
 function renderInsights() {
-  const channels = state.channels;
-  const humans = channels.flatMap(channel => channel.members.filter(m => !m.bot));
-  const occupied = channels.filter(channel => channel.members.length > 0);
-  const mute = humans.filter(m => m.server_muted === true).length;
-  const deafen = humans.filter(m => m.server_deafened === true).length;
-  const ownMute = humans.filter(m => m.self_muted === true).length;
-  const ownDeaf = humans.filter(m => m.self_deafened === true).length;
-  text("insightPeople", humans.length);
-  text("insightActive", occupied.length);
-  text("insightEmpty", (channels.length - occupied.length) + " Kanäle leer");
-  text("insightMuted", mute);
-  text("insightDeafened", deafen);
-  const supportsSelfStatus = humans.every(m =>
-    typeof m.self_muted === "boolean" && typeof m.self_deafened === "boolean");
-  text("insightSelfMute", supportsSelfStatus ? ownMute : "—");
-  text("insightSelfDeaf", supportsSelfStatus ? ownDeaf : "—");
-  text("insightGuild", state.guild?.name || "—");
-  text("insightGuildId", state.guild?.id || "—");
-  text("insightTotalChannels", channels.length);
-  const source = humans.some(m => m.duration_source === "voice_stats" && joinedAt(m))
-    ? "Voice-Stats / Live-Erfassung"
-    : humans.some(m => joinedAt(m)) ? "Seit Bot-Live-Erfassung"
-    : humans.some(m => channels.some(ch => ch.members.includes(m) &&
-        memberStart(m, ch).source === "dashboard")) ? "Seit erster Dashboard-Anzeige"
-    : "Keine Laufzeitdaten";
-  text("insightBasis", source);
-  text("overviewGuild", state.guild?.name || "Dein Sprachserver");
-  text("overviewOccupancy", occupied.length + "/" + channels.length);
-  text("overviewSummary", humans.length + " Mitglieder in " + occupied.length + " aktiven Talks");
-  text("overviewSync", state.lastUpdated ? "Aktualisiert " + state.lastUpdated : "Noch keine Synchronisierung");
-
-  const occupancyRoot = $("insightChannels");
-  const occupancyFragment = document.createDocumentFragment();
-  const maxOccupancy = Math.max(1, ...channels.map(ch => ch.members.length));
-  for (const channel of [...channels].sort((a,b) => b.members.length - a.members.length || a.name.localeCompare(b.name, "de")).slice(0, 15)) {
-    const extra = channel.user_limit ? "Max. " + channel.user_limit : "Keine Teilnehmergrenze";
-    const bitrate = Number(channel.bitrate_kbps);
-    const subtitle = (channel.category || "Sprachkanal") + " · " + extra +
-      (Number.isFinite(bitrate) && bitrate > 0 ? " · " + bitrate + " kbit/s" : "");
-    occupancyFragment.append(insightEntry(channel.name, subtitle, channel.members.length, maxOccupancy));
+  const channels=state.channels;
+  const humans=channels.flatMap(c=>c.members.filter(m=>!m.bot));
+  const [people,occupied,total,bots]=snapshotCounts(channels);
+  const mute=humans.filter(m=>m.server_muted===true).length;
+  const deafen=humans.filter(m=>m.server_deafened===true).length;
+  const selfKnown=humans.every(m=>typeof m.self_muted==="boolean"&&typeof m.self_deafened==="boolean");
+  text("insightPeople",people);text("insightActive",occupied);
+  text("insightEmpty",total+" Kanäle insgesamt");text("insightMuted",mute);text("insightDeafened",deafen);
+  text("insightSelfMute",selfKnown?humans.filter(m=>m.self_muted===true).length:"—");
+  text("insightSelfDeaf",selfKnown?humans.filter(m=>m.self_deafened===true).length:"—");
+  text("insightGuild",state.guild?.name||"—");text("insightGuildId",state.guild?.id||"—");text("insightTotalChannels",total);
+  text("insightBasis",humans.some(m=>m.duration_source==="voice_stats"&&joinedAt(m))?"Voice-Stats / Bot-Beobachtung":humans.some(m=>joinedAt(m))?"Bot-Beobachtung":"Dashboard-Beobachtung");
+  text("overviewGuild",state.guild?.name||"CloudTIX Voice");
+  text("overviewOccupancy",occupied+"/"+total);
+  text("overviewSummary",people+" Mitglieder · "+bots+" Bots");
+  text("overviewSync",state.lastUpdated?"Stand "+state.lastUpdated:"Noch keine Daten");
+  if(state.activeTab!=="insights"){tickDurations();return;}
+  renderHistoryChart();
+  // Static live charts update only when their data changes, not on every poll.
+  const signature=JSON.stringify(channels.map(c=>[c.id,c.name,c.user_limit,c.members.map(m=>[m.id,m.name,m.avatar,m.bot,m.self_muted,m.server_muted,m.self_deafened,m.server_deafened,m.muted,m.deafened,joinedAt(m)])]));
+  if(state.analytics.liveSignature===signature){tickDurations();return;}
+  state.analytics.liveSignature=signature;
+  const active=channels.filter(c=>c.members.length).sort((a,b)=>b.members.length-a.members.length||a.name.localeCompare(b.name,"de")).slice(0,10);
+  const occupancyRoot=$("insightChannels");
+  const max=Math.max(1,...active.map(c=>c.members.length));
+  occupancyRoot.replaceChildren(...active.map(c=>insightEntry(c.name,c.user_limit?"Limit "+c.user_limit:"Ohne Limit",c.members.length,max)));
+  if(!active.length)occupancyRoot.append(el("p","analytics-empty","Aktuell keine belegten Kanäle."));
+  const ranking=channels.flatMap(c=>c.members.filter(m=>!m.bot).map(member=>({member,channel:c,start:memberStart(member,c).start}))).sort((a,b)=>(a.start??Infinity)-(b.start??Infinity)).slice(0,10);
+  const rankingRoot=$("insightRanking"),fragment=document.createDocumentFragment();
+  for(const [i,item] of ranking.entries()){
+    const row=el("div","analytics-rank-row"),label=el("div","insight-identity");
+    label.append(el("span","label-main",item.member.name),el("span","label-sub",item.channel.name));
+    const duration=el("time","row-meta",item.start?elapsedText(item.start):"—");
+    if(item.start)duration.dataset.joinedAt=String(item.start);
+    row.append(el("span","analytics-rank-number",i+1),avatar(item.member),label,duration);fragment.append(row);
   }
-  if (!channels.length) occupancyFragment.append(el("div", "insight-empty", "Keine Kanäle verfügbar."));
-  occupancyRoot.replaceChildren(occupancyFragment);
-
-  const ranking = channels.flatMap(ch => ch.members.filter(member => !member.bot)
-    .map(member => ({member, channel: ch, start: memberStart(member, ch).start})))
-    .sort((a,b) => (a.start === null) - (b.start === null) ||
-      (a.start ?? Infinity) - (b.start ?? Infinity) ||
-      a.member.name.localeCompare(b.member.name, "de"));
-  const rankingRoot = $("insightRanking");
-  const rankingFragment = document.createDocumentFragment();
-  for (const [index, item] of ranking.slice(0, 10).entries()) {
-    const row = el("div", "insight-row");
-    row.append(el("span", "insight-position", index + 1), avatar(item.member));
-    const label = el("div", "insight-identity");
-    label.append(el("span", "label-main", item.member.name), el("span", "label-sub", item.channel.name));
-    row.append(label);
-    const duration = el("time", "row-meta", "—");
-    duration.title = memberStart(item.member, item.channel).source === "voice_stats"
-      ? "Seit Voice-Stats-Beobachtung" : "Beobachtungszeit – nicht der ursprüngliche Discord-Beitritt";
-    if (item.start) duration.dataset.joinedAt = String(item.start);
-    row.append(duration);
-    rankingFragment.append(row);
-  }
-  if (!ranking.length) rankingFragment.append(el("div", "insight-empty", "Noch keine Mitglieder in Sprachkanälen."));
-  rankingRoot.replaceChildren(rankingFragment);
-
-  const statuses = [
-    ["Mitglieder mit aktivem Mikrofon", humans.filter(m => m.muted === false).length],
-    ["Serverseitig stumm", mute], ["Serverseitig taub", deafen]
-  ];
-  if (supportsSelfStatus) statuses.push(
-    ["Mikrofon selbst deaktiviert", ownMute], ["Kopfhörer selbst deaktiviert", ownDeaf]
-  );
-  const statusRoot = $("insightStatuses");
-  const statusFragment = document.createDocumentFragment();
-  for (const [label, count] of statuses) statusFragment.append(insightEntry(label, "", count, Math.max(humans.length, 1)));
-  statusRoot.replaceChildren(statusFragment);
+  if(!ranking.length)fragment.append(el("p","analytics-empty","Noch keine aktiven Mitglieder."));
+  rankingRoot.replaceChildren(fragment);
+  const counts=statusCounts(humans),names=["Mikrofon aktiv","Stumm","Taubgestellt","Unbekannt"];
+  const colors=["active","muted","deafened","unknown"];
+  const donut=$("analyticsDonut"),ring=svgNode("svg",{viewBox:"0 0 120 120",role:"img","aria-label":"Audio-Status der verbundenen Mitglieder"});
+  ring.append(svgNode("circle",{cx:60,cy:60,r:47,fill:"none","stroke-width":12,class:"analytics-ring-track"}));
+  let offset=0;
+  counts.forEach((value,i)=>{if(!people||!value)return;const share=value/people*100;ring.append(svgNode("circle",{cx:60,cy:60,r:47,fill:"none","stroke-width":12,pathLength:100,"stroke-dasharray":share+" "+(100-share),"stroke-dashoffset":-offset,transform:"rotate(-90 60 60)",class:"analytics-ring "+colors[i]}));offset+=share;});
+  ring.append(svgNode("text",{x:60,y:58,"text-anchor":"middle",class:"analytics-ring-number"},people),svgNode("text",{x:60,y:74,"text-anchor":"middle",class:"analytics-ring-caption"},"Mitglieder"));
+  donut.replaceChildren(ring);
+  const statusRoot=$("insightStatuses");
+  statusRoot.replaceChildren(...counts.map((count,i)=>{const row=el("div","analytics-legend-row");row.append(el("span","analytics-swatch "+colors[i]),el("span","",names[i]),el("strong","",count));return row;}));
   tickDurations();
 }
-
-
+function bindAnalytics() {
+  $("analyticsRange").addEventListener("change",()=>{const v=$("analyticsRange").value;if(!HISTORY_RANGES[v])return;state.analytics.range=v;renderHistoryChart();});
+  $("analyticsMetric").addEventListener("change",()=>{const v=$("analyticsMetric").value;if(!["people","channels"].includes(v))return;state.analytics.metric=v;renderHistoryChart();});
+  $("analyticsClear").addEventListener("click",()=>{
+    if(!state.analytics.guildId)return;
+    if(!globalThis.confirm("Lokal gespeicherten Statistikverlauf dieses Servers löschen?"))return;
+    try{localStorage.removeItem(HISTORY_KEY+state.analytics.guildId);}catch{state.analytics.storageOK=false;}
+    state.analytics.points=[];state.analytics.chartSignature="";renderHistoryChart();
+  });
+}
 function openMoveDialog(member, channel) {
   const targets = state.channels.filter(c => String(c.id) !== String(channel.id));
   if (!targets.length) return toast("Kein anderer Sprachkanal vorhanden.", true);
@@ -1517,6 +1651,7 @@ async function refresh() {
     state.channels = nextChannels;
     observeMissingStarts();
     state.guild = result.guild || null;
+    recordHistory(Date.now());
     const syncTime = new Date().toLocaleTimeString("de-DE", {hour: "2-digit", minute: "2-digit", second: "2-digit"});
     text("updated", "Stand " + syncTime);
     state.lastUpdated = syncTime;
@@ -1530,6 +1665,7 @@ async function refresh() {
     connected(true);
     notice("");
     if (!unchanged) render();
+    else if (state.activeTab === "insights") renderInsights();
   } catch (error) {
     state.voiceError = error.message;
     state.refreshFailures = (state.refreshFailures || 0) + 1;
@@ -1747,6 +1883,8 @@ $("logout").addEventListener("click", async () => {
   state.channels = [];
   state.observed.clear();
   state.guild = null;
+  state.analytics = {guildId:"",points:[],range:"1h",metric:"people",storageOK:true,chartSignature:"",liveSignature:""};
+  $("analyticsRange").value="1h";$("analyticsMetric").value="people";
   state.soundboard = {
     sources: [], sourcesLoaded: false, sourcesLoading: false, sourceError: "",
     sounds: [], loading: false, loaded: false, error: "", playing: false,
@@ -1766,6 +1904,7 @@ document.addEventListener("visibilitychange", () => {
   if (!document.hidden && state.loggedIn && state.prefs.autoRefresh && state.prefs.refreshOnFocus && (!state.prefs.refreshOnlyVoice || state.activeTab === "voice")) refresh();
 });
 bindSettings();
+bindAnalytics();
 renderSettings();
 updateSidebar();
 updateSoundboardSources([]);
