@@ -175,7 +175,7 @@ async function request(path, options = {}) {
     if (!res.ok) {
       const error = new Error(String(body.error || "Serverfehler " + res.status));
       error.httpStatus = res.status;
-      const raw = res.headers.get("Retry-After");
+      const raw = res.headers?.get?.("Retry-After");
       const seconds = raw && Number.isFinite(Number(raw)) ? Number(raw) : raw ? (Date.parse(raw) - Date.now()) / 1000 : 0;
       error.retryAfterMs = Number.isFinite(seconds) ? Math.max(0, seconds * 1000) : 0;
       throw error;
@@ -1477,7 +1477,7 @@ async function begin() {
   }
   setInterval(() => {
     if (shouldAutoRefresh(state, document.hidden, Date.now())) refresh();
-  }, 1000);
+  }, 250);
 }
 for (const id of ["navVoice", "mobileVoice"]) $(id).addEventListener("click", () => showTab("voice"));
 for (const id of ["navInsights", "mobileInsights"]) $(id).addEventListener("click", () => showTab("insights"));
