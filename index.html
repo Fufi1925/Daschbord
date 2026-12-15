@@ -6,22 +6,22 @@
   <meta name="theme-color" content="#111214">
   <meta name="description" content="CloudTIX Voice Control – privates Sprachkanal-Dashboard">
   <title>CloudTIX · Voice Control</title>
-  <link rel="stylesheet" href="/styles.css?v=voice-settings-13-ui17">
-  <script src="/app.js?v=voice-settings-13-ui17" defer></script>
+  <link rel="stylesheet" href="/styles.css?v=voice-oauth-ui18">
+  <script src="/app.js?v=voice-oauth-ui18" defer></script>
 </head>
 <body>
-<div class="layout">
+<div class="layout" id="dashboardLayout" hidden>
   <aside class="sidebar" aria-label="CloudTIX Navigation">
     <div class="brand"><div class="brand-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7.5 18.5h9a4.5 4.5 0 0 0 .45-8.98A6 6 0 0 0 5.2 11.6 3.5 3.5 0 0 0 7.5 18.5Z"/></svg></div><div><strong>CloudTIX</strong><small>Voice Control</small></div></div>
     <div class="sidebar-workspace"><span class="sidebar-caption">Verbundener Server</span><div class="sidebar-server"><span id="sidebarGuildInitial" class="sidebar-server-icon" aria-hidden="true">–</span><strong id="sidebarGuild">Kein Server verbunden</strong></div><div class="sidebar-metrics"><div><strong id="sidebarVoiceCount">0</strong><small>Im Talk</small></div><div><strong id="sidebarChannelCount">0/0</strong><small>Talks belegt</small></div></div></div>
-    <nav class="sidebar-navigation" aria-label="Dashboard-Bereiche"><span class="sidebar-caption">Dashboard</span><button type="button" class="nav active" id="navVoice" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10v4m4-7v10m4-14v18m4-14v10m4-7v4"/></svg><span>Sprachkanäle</span><span class="nav-marker" aria-hidden="true"></span></button><button type="button" class="nav" id="navInsights"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="12" width="4" height="9" rx="1"/><rect x="10" y="3" width="4" height="18" rx="1"/><rect x="17" y="8" width="4" height="13" rx="1"/></svg><span>Übersicht</span><span class="nav-marker" aria-hidden="true"></span></button><button type="button" class="nav" id="navSettings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="2.5" fill="#17181c"/><circle cx="15" cy="17" r="2.5" fill="#17181c"/></svg><span>Einstellungen</span><span class="nav-marker" aria-hidden="true"></span></button></nav>
+    <nav class="sidebar-navigation" aria-label="Dashboard-Bereiche"><span class="sidebar-caption">Dashboard</span><button type="button" class="nav active" id="navVoice" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10v4m4-7v10m4-14v18m4-14v10m4-7v4"/></svg><span>Sprachkanäle</span><span class="nav-marker" aria-hidden="true"></span></button><button type="button" class="nav" id="navInsights"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="12" width="4" height="9" rx="1"/><rect x="10" y="3" width="4" height="18" rx="1"/><rect x="17" y="8" width="4" height="13" rx="1"/></svg><span>Übersicht</span><span class="nav-marker" aria-hidden="true"></span></button><button type="button" class="nav" id="navSettings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="2.5" fill="#17181c"/><circle cx="15" cy="17" r="2.5" fill="#17181c"/></svg><span>Einstellungen</span><span class="nav-marker" aria-hidden="true"></span></button><button type="button" class="nav" id="navOwner" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5l8-3 8 3v7c0 5-4 8-8 10-4-2-8-5-8-10z"/><path d="m9 12 2 2 4-4"/></svg><span>Owner</span><span class="nav-marker" aria-hidden="true"></span></button></nav>
     <div class="side-bottom"><div class="sidebar-connection" id="sidebarConnection"><span class="status-dot" id="sideDot"></span><div><strong>Discord Bridge</strong><small id="bridgeLabel">Verbindung wird geprüft</small></div></div><div class="private-line"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>Privater Zugriff</div></div>
   </aside>
 
   <main class="main">
     <header class="topbar">
       <div class="crumb"><span>CloudTIX</span><span class="separator">/</span><strong>Voice Control</strong></div>
-      <div class="top-actions">
+      <div class="top-actions"><div class="account-chip"><strong id="accountName"></strong><small id="accountRole"></small></div>
         <span class="top-status"><span class="status-dot" id="topDot"></span><span id="topConnection">Offline</span></span>
         <button id="logout" class="logout" aria-label="Abmelden" title="Abmelden">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M10 17l5-5-5-5m5 5H3"/><path d="M12 3h7a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-7"/></svg>
@@ -30,7 +30,7 @@
     </header>
 
     <div class="content">
-      <nav class="mobile-view-tabs" aria-label="Dashboard-Bereiche"><button type="button" class="nav active" id="mobileVoice" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10v4m4-7v10m4-14v18m4-14v10m4-7v4"/></svg><span>Sprachkanäle</span><span class="nav-marker" aria-hidden="true"></span></button><button type="button" class="nav" id="mobileInsights"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="12" width="4" height="9" rx="1"/><rect x="10" y="3" width="4" height="18" rx="1"/><rect x="17" y="8" width="4" height="13" rx="1"/></svg><span>Übersicht</span><span class="nav-marker" aria-hidden="true"></span></button><button type="button" class="nav" id="mobileSettings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="2.5" fill="#17181c"/><circle cx="15" cy="17" r="2.5" fill="#17181c"/></svg><span>Einstellungen</span><span class="nav-marker" aria-hidden="true"></span></button></nav>
+      <nav class="mobile-view-tabs" aria-label="Dashboard-Bereiche"><button type="button" class="nav active" id="mobileVoice" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 10v4m4-7v10m4-14v18m4-14v10m4-7v4"/></svg><span>Sprachkanäle</span><span class="nav-marker" aria-hidden="true"></span></button><button type="button" class="nav" id="mobileInsights"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="12" width="4" height="9" rx="1"/><rect x="10" y="3" width="4" height="18" rx="1"/><rect x="17" y="8" width="4" height="13" rx="1"/></svg><span>Übersicht</span><span class="nav-marker" aria-hidden="true"></span></button><button type="button" class="nav" id="mobileSettings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="2.5" fill="#17181c"/><circle cx="15" cy="17" r="2.5" fill="#17181c"/></svg><span>Einstellungen</span><span class="nav-marker" aria-hidden="true"></span></button><button type="button" class="nav" id="mobileOwner" hidden><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5l8-3 8 3v7c0 5-4 8-8 10-4-2-8-5-8-10z"/><path d="m9 12 2 2 4-4"/></svg><span>Owner</span><span class="nav-marker" aria-hidden="true"></span></button></nav>
       <div id="voiceView">
       <div class="heading-row">
         <div>
@@ -167,7 +167,15 @@
   <section class="pref-server"><h2>Serverinformationen</h2><dl class="insight-details"><div><dt>Server</dt><dd id="settingsGuild">—</dd></div><div><dt>Server-ID</dt><dd id="settingsGuildId">—</dd></div><div><dt>Verbindung</dt><dd id="settingsConnection">Offline</dd></div><div><dt>Letzter Abruf</dt><dd id="settingsUpdated">—</dd></div></dl><p>Deine Einstellungen bleiben im Browser. Discord-Berechtigungen und Server-Schlüssel werden nicht verändert.</p></section>
   </div></div>
 </section>
-      <footer><span>CloudTIX · Personal Voice</span><span id="footerRefresh">Automatische Aktualisierung · 4 Sekunden</span></footer>
+      <section id="ownerView" class="owner-view" hidden aria-labelledby="ownerHeading">
+ <header class="owner-header"><div><h1 id="ownerHeading">Zugriffsverwaltung</h1><p>Whitelist und individuelle Rechte für CloudTIX Voice.</p></div><span class="owner-role">Owner</span></header>
+ <div class="owner-workspace">
+  <section class="owner-panel"><header><h2>Mitglieder</h2><p>Suche auf dem verbundenen Discord-Server.</p></header><label class="owner-search-label" for="ownerSearch">Discord-Name oder ID</label><input id="ownerSearch" type="search" autocomplete="off" placeholder="@benutzername" maxlength="100"><p id="ownerSearchStatus" class="owner-feedback" role="status">Mindestens zwei Zeichen eingeben.</p><div id="ownerSearchResults" class="owner-list"></div><div class="owner-list-header"><h3>Whitelist</h3><span id="ownerCount">0 freigegeben</span></div><p id="ownerMessage" class="owner-feedback" role="status"></p><div id="ownerEntries" class="owner-list"></div></section>
+  <section class="owner-panel"><div id="ownerEditorEmpty" class="owner-editor-empty"><h2>Freigabe bearbeiten</h2><p>Wähle ein Mitglied aus. Neue Freigaben erhalten erst Rechte, wenn du sie aktiv auswählst.</p></div><div id="ownerEditor" hidden><header class="owner-edit-head"><div><h2 id="ownerSelectedName">Mitglied</h2><p id="ownerSelectedId"></p></div><span class="owner-role">Individuell</span></header><p class="owner-feedback">Nicht freigegebene Funktionen sind ausgeblendet und serverseitig gesperrt.</p><div id="ownerPermissions" class="owner-permissions"></div><div class="owner-editor-actions"><button type="button" id="ownerRevoke" class="owner-revoke">Zugriff entziehen</button><button type="button" id="ownerSave" class="owner-primary">Freigabe speichern</button></div><p id="ownerEditorMessage" class="owner-feedback" role="status"></p></div></section>
+ </div>
+</section>
+<section id="restrictedView" class="owner-panel" hidden><h1>Keine Bereiche freigegeben</h1><p>Dein Discord-Konto ist freigegeben, besitzt aber aktuell keine Dashboard-Rechte.</p></section>
+<footer><span>CloudTIX · Personal Voice</span><span id="footerRefresh">Automatische Aktualisierung · 4 Sekunden</span></footer>
     </div>
   </main>
 </div>
@@ -233,21 +241,7 @@
     <div class="move-dialog-actions"><button type="button" id="disconnectCancel">Abbrechen</button><button type="submit" class="danger-button">Trennen</button></div>
   </form>
 </dialog>
-<div id="authScreen" class="auth">
-  <div class="auth-card">
-    <div class="auth-mark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M7.5 18.5h9a4.5 4.5 0 0 0 .45-8.98A6 6 0 0 0 5.2 11.6 3.5 3.5 0 0 0 7.5 18.5Z"/></svg></div>
-    <div class="eyebrow">CLOUDTIX · PRIVATE ACCESS</div>
-    <h2>Willkommen zurück<span class="heading-dot">.</span></h2>
-    <p>Deine Sprachkanäle. Deine Kontrolle.<br>Geschützt mit deinem persönlichen Kennwort.</p>
-    <form id="authForm">
-      <label for="password">DASHBOARD-KENNWORT</label>
-      <input id="password" type="password" autocomplete="current-password" minlength="20" required placeholder="Kennwort eingeben">
-      <button class="login-button" type="submit">Dashboard öffnen <span aria-hidden="true">→</span></button>
-    </form>
-    <div id="authError" class="auth-error" role="alert"></div>
-    <div class="auth-foot"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>Sichere Sitzung · kein Discord-User-Token</div>
-  </div>
-</div>
+<div id="authScreen" class="auth auth-v2" data-mode="boot"><main class="auth-shell"><div class="auth-v2-brand"><div class="auth-mark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M7.5 18.5h9a4.5 4.5 0 0 0 .45-8.98A6 6 0 0 0 5.2 11.6 3.5 3.5 0 0 0 7.5 18.5Z"/></svg></div><div><strong>CloudTIX</strong><small>Voice Control</small></div></div><div class="auth-v2-content"><h1>Privater Zugang</h1><p id="authMessage" role="status">Sitzung wird geprüft …</p><div id="authLoader" class="auth-progress"><span></span></div><div id="authPair" class="auth-pair" hidden><div class="auth-qr-wrap"><img id="authQR" alt="QR-Code zur CloudTIX-Anmeldung" width="220" height="220"></div><div class="auth-code-label">Kopplungscode</div><strong id="authCode" class="auth-code"></strong><small id="authExpiry">Gültig für 300 s</small></div><div id="authChoices" class="auth-v2-choices" hidden><button type="button" id="authNewQR" class="auth-secondary">Neuen QR-Code erstellen</button><button type="button" id="authDirect" class="owner-primary">Auf diesem Gerät mit Discord anmelden</button></div><button id="authRetry" type="button" class="auth-secondary" hidden>Erneut versuchen</button></div><footer class="auth-v2-foot"><span>Nur freigegebene Discord-Konten</span><a href="https://cloudtix.vercel.app">Zur CloudTIX-Website</a></footer></main></div>
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
 </body>
 </html>
