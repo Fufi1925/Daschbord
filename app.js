@@ -16,6 +16,49 @@ const DEFAULT_PREFS = Object.freeze({
   showTimes: true, compact: false, confirmDisconnect: false
 });
 const PREF_KEY = "cloudtix.voice.prefs.v1";
+
+const FAVORITES_KEY = "cloudtix.voice.sound-favorites.v1";
+function validSoundSource(id) {
+  return id === "default" || /^[1-9]\d{16,19}$/.test(String(id));
+}
+function normalizeFavorite(sound) {
+  if (!sound || typeof sound !== "object" ||
+      !/^[1-9]\d{0,19}$/.test(String(sound.id || "")) ||
+      !validSoundSource(sound.source_guild_id) ||
+      typeof sound.name !== "string" || !sound.name.trim()) return null;
+  return {
+    id: String(sound.id),
+    name: sound.name.slice(0, 100),
+    emoji_name: typeof sound.emoji_name === "string" ? sound.emoji_name.slice(0, 80) : null,
+    emoji_id: /^[1-9]\d{16,19}$/.test(String(sound.emoji_id || "")) ? String(sound.emoji_id) : null,
+    source_guild_id: String(sound.source_guild_id),
+    source_name: typeof sound.source_name === "string" ? sound.source_name.slice(0, 100) : ""
+  };
+}
+function restoreFavorites() {
+  let records = [];
+  try {
+    if (typeof localStorage !== "undefined") records = JSON.parse(localStorage.getItem(FAVORITES_KEY) || "[]");
+  } catch { /* Local device storage may be blocked. */ }
+  if (!Array.isArray(records)) return [];
+  const seen = new Set(), out = [];
+  for (const raw of records.slice(0, 500)) {
+    const favorite = normalizeFavorite(raw);
+    if (!favorite) continue;
+    const key = favorite.source_guild_id + ":" + favorite.id;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(favorite);
+    if (out.length >= 200) break;
+  }
+  return out;
+}
+function persistFavorites() {
+  try {
+    if (typeof localStorage !== "undefined") localStorage.setItem(FAVORITES_KEY, JSON.stringify(state.soundboard.favorites));
+  } catch { /* Keep favorites for this page if browser storage is disabled. */ }
+}
+
 function restorePreferences() {
   let saved = {};
   try {
@@ -34,7 +77,12 @@ const state = {
   pending: new Set(), drag: null, toastTimer: null, activeTab: "voice",
   observed: new Map(), prefs: restorePreferences(), lastRefreshAt: 0, lastUpdated: null,
   moveMember: null, disconnectMember: null, creatingChannel: false,
-  soundboard: {sounds: [], loading: false, loaded: false, playing: false, channelId: "", botChannelId: null, sourceId: ""}
+  soundboard: {
+    sources: [], sourcesLoaded: false, sourcesLoading: false, sourceError: "",
+    sounds: [], loading: false, loaded: false, error: "", playing: false,
+    channelId: "", botChannelId: null, sourceId: "", view: "favorites",
+    favorites: restoreFavorites(), requestVersion: 0
+  }
 };
 
 function el(tag, klass, value) {
@@ -915,7 +963,12 @@ $("logout").addEventListener("click", async () => {
   state.channels = [];
   state.observed.clear();
   state.guild = null;
-  state.soundboard = {sounds: [], loading: false, loaded: false, playing: false, channelId: "", botChannelId: null, sourceId: ""};
+  state.soundboard = {
+    sources: [], sourcesLoaded: false, sourcesLoading: false, sourceError: "",
+    sounds: [], loading: false, loaded: false, error: "", playing: false,
+    channelId: "", botChannelId: null, sourceId: "", view: "favorites",
+    favorites: restoreFavorites(), requestVersion: 0
+  };
   text("soundboardStatus", "Bitte anmelden, um das Soundboard zu sehen.");
   renderSoundboard();
   connected(false);
