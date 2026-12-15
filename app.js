@@ -122,6 +122,7 @@ const state = {
   pending: new Set(), drag: null, toastTimer: null, activeTab: "voice",
   voiceSeen: false, voiceEntering: new Set(), voiceLeaving: new Set(),
   voiceJoining: new Set(), voiceMoving: new Set(),
+  voiceGreetings: new Map(), voiceViewEpoch: 0, suppressNextVoiceMotion: false,
   voiceStatusMotion: new Map(), channelSettingsId: null, channelSettingsBusy: false,
   observed: new Map(), prefs: restorePreferences(), lastRefreshAt: 0, lastUpdated: null,
   moveMember: null, disconnectMember: null, creatingChannel: false,
@@ -225,13 +226,22 @@ function loginScreen(show) {
   $("authScreen").classList.toggle("hidden", !show);
   if (show) $("password").focus();
 }
+function updateSidebar() {
+  const name = state.guild?.name || "Kein Server verbunden";
+  text("sidebarGuild", name);
+  $("sidebarGuild").title = name;
+  text("sidebarGuildInitial", state.guild?.name ? Array.from(name.trim()).slice(0,2).join("").toUpperCase() : "–");
+  text("sidebarVoiceCount", state.channels.reduce((sum, channel) => sum + channel.members.filter(member => !member.bot).length, 0));
+  text("sidebarChannelCount", state.channels.filter(channel => channel.members.length > 0).length + "/" + state.channels.length);
+}
 function connected(ok) {
   $("insightDot").classList.toggle("connected", ok);
   $("overviewDot").classList.toggle("connected", ok);
   text("settingsConnection", ok ? "Live verbunden" : "Offline");
   text("connection", ok ? "Verbunden" : "Offline");
   text("topConnection", ok ? "Live verbunden" : "Offline");
-  text("bridgeLabel", ok ? "Discord synchronisiert" : "Nicht verbunden");
+  text("bridgeLabel", ok ? "Verbunden" : "Offline");
+  $("sidebarConnection").classList.toggle("is-connected", ok);
   for (const id of ["sideDot", "topDot"]) $(id).classList.toggle("connected", ok);
 }
 
@@ -305,6 +315,7 @@ function bindSettings() {
       const value = typeof fallback === "boolean" ? field.checked : typeof fallback === "number" ? Number(field.value) : field.value;
       if (typeof fallback !== "boolean" && !PREF_CHOICES[key]?.includes(value)) return;
       state.prefs[key] = value;
+      if ((key === "motion" || key === "joinGreeting") && !value) stopVoiceMotion();
       persistPreferences();
       if (key === "defaultSort") $("channelSort").value = value;
       renderSettings();
@@ -394,9 +405,71 @@ function tickDurations() {
   const total = starts.reduce((sum, start) => sum + Math.max(0, now - start), 0);
   text("insightCumulative", starts.length ? elapsedText(now - total, now) : "—");
 }
+const GREETING_MS = 2600;
+function voiceMotionAllowed(snapshot, requestEpoch, hidden) {
+  return snapshot.activeTab === "voice" && !hidden && snapshot.voiceViewEpoch === requestEpoch && !snapshot.suppressNextVoiceMotion && snapshot.prefs.motion;
+}
+function greetingElapsed(started, now) {
+  if (!Number.isFinite(started)) return null;
+  const elapsed = Math.max(0, now - started);
+  return elapsed < GREETING_MS ? elapsed : null;
+}
+function clearGreetingRow(row, reveal = false) {
+  row.classList.remove("voice-greeting-active", "voice-member-join", "voice-member-enter");
+  row.style.removeProperty("--greeting-elapsed");
+  row.querySelector(".member-join-greeting")?.remove();
+  const status = row.querySelector(".member-state-icons");
+  if (status) {
+    status.removeAttribute("aria-hidden");
+    if (reveal) {
+      status.classList.add("voice-greeting-reveal");
+      status.addEventListener("animationend", () => status.classList.remove("voice-greeting-reveal"), {once:true});
+    }
+  }
+  delete row.dataset.greetingKey;
+}
+function finishGreeting(key, started) {
+  if (state.voiceGreetings.get(key) !== started) return;
+  state.voiceGreetings.delete(key);
+  for (const row of $("channels").querySelectorAll("[data-greeting-key]")) {
+    if (row.dataset.greetingKey === key) clearGreetingRow(row, true);
+  }
+}
+function stopVoiceMotion() {
+  state.voiceViewEpoch++;
+  state.suppressNextVoiceMotion = true;
+  state.voiceGreetings.clear();
+  state.voiceEntering.clear();
+  state.voiceJoining.clear();
+  state.voiceLeaving.clear();
+  state.voiceMoving.clear();
+  state.voiceStatusMotion.clear();
+  for (const row of $("channels").querySelectorAll(".voice-member-enter, .voice-member-join, .voice-greeting-active, .voice-member-move, .voice-member-leave")) {
+    if (row.classList.contains("voice-member-leave")) {row.remove();continue;}
+    clearGreetingRow(row);
+    row.classList.remove("voice-member-move");
+    row.getAnimations?.().forEach(animation => animation.cancel());
+  }
+}
+function trackVoiceGreetings(next, joins, now, enabled) {
+  const active = voiceMemberKeys(next);
+  for (const [key,started] of state.voiceGreetings) {
+    if (!active.has(key) || !enabled || greetingElapsed(started, now) === null) finishGreeting(key, started);
+  }
+  if (!enabled) return;
+  for (const channel of next) for (const member of channel.members) {
+    const key = String(channel.id) + ":" + String(member.id);
+    if (!member.bot && joins.has(key) && !state.voiceGreetings.has(key)) {
+      state.voiceGreetings.set(key, now);
+      setTimeout(() => finishGreeting(key, now), GREETING_MS);
+    }
+  }
+}
 function showTab(next) {
   cancelDrag();
   const target = ["voice", "insights", "settings"].includes(next) ? next : "voice";
+  const previous = state.activeTab;
+  if (previous !== target && (previous === "voice" || target === "voice")) stopVoiceMotion();
   state.activeTab = target;
   $("voiceView").hidden = target !== "voice";
   $("insightsView").hidden = target !== "insights";
@@ -413,7 +486,7 @@ function showTab(next) {
   }
   if (target === "insights") renderInsights();
   if (target === "settings") renderSettings();
-  if (target === "voice" && state.prefs.autoRefresh && state.prefs.refreshOnlyVoice && !document.hidden) refresh();
+  if (target === "voice" && previous !== target && state.prefs.autoRefresh && !document.hidden) refresh();
 }
 function insightEntry(label, sub, count, max) {
   const entry = el("div", "insight-entry");
@@ -1021,7 +1094,7 @@ function voiceMembershipChanges(previous, next, hasBaseline) {
 function motionGhost(node, className) {
   const ghost = node.cloneNode(true);
   ghost.classList.add(className);
-  ghost.classList.remove("voice-member-enter");
+  clearGreetingRow(ghost);
   ghost.setAttribute("aria-hidden", "true");
   for (const button of ghost.querySelectorAll("button")) {
     button.disabled = true;
@@ -1034,8 +1107,17 @@ function memberRow(member, channel) {
   const voiceKey = String(channel.id) + ":" + String(member.id);
   const joining = state.voiceJoining.has(voiceKey);
   const moving = state.voiceMoving.has(voiceKey);
+  const elapsedGreeting = state.activeTab === "voice" && !document.hidden && state.prefs.motion && state.prefs.joinGreeting &&
+    !globalThis.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches
+    ? greetingElapsed(state.voiceGreetings.get(voiceKey), Date.now()) : null;
+  const greetingActive = elapsedGreeting !== null;
   const row = el("div", "member-row" + (member.bot ? " is-bot" : "") +
-    (joining ? " voice-member-enter voice-member-join" : moving ? " voice-member-move" : ""));
+    (joining ? " voice-member-enter" : moving ? " voice-member-move" : "") +
+    (greetingActive ? " voice-greeting-active" : ""));
+  if (greetingActive) {
+    row.dataset.greetingKey = voiceKey;
+    row.style.setProperty("--greeting-elapsed", "-" + elapsedGreeting + "ms");
+  }
   row.dataset.memberId = String(member.id);
   if (state.pending.has(String(member.id))) row.setAttribute("aria-busy", "true");
   const handle = el("button", "member-drag");
@@ -1061,7 +1143,7 @@ function memberRow(member, channel) {
   if (state.prefs.showTimes) sub.append(elapsed);
   const nameLine = el("span", "member-name-line");
   nameLine.append(el("span", "member-name", member.name || "Unbekannt"));
-  if (joining && !member.bot) {
+  if (greetingActive) {
     const greeting = el("span", "member-join-greeting");
     greeting.setAttribute("aria-hidden", "true");
     greeting.append(el("span", "member-join-text", (member.name || "Jemand") + " ist beigetreten"),
@@ -1069,8 +1151,13 @@ function memberRow(member, channel) {
     nameLine.append(greeting);
   }
   const motion = state.voiceStatusMotion.get(voiceKey);
-  const statusIcons = memberStatusIcons(member, motion);
-  if (statusIcons) nameLine.append(statusIcons);
+  // A greeting owns the name line. Its status badges use current data without
+  // a conflicting audio animation, then appear when the greeting expires.
+  const statusIcons = memberStatusIcons(member, greetingActive ? null : motion);
+  if (statusIcons) {
+    if (greetingActive) statusIcons.setAttribute("aria-hidden", "true");
+    nameLine.append(statusIcons);
+  }
   names.append(nameLine, sub);
   if (member.username && member.username !== member.name) names.append(el("span", "member-username", "@" + member.username));
   handle.append(names);
@@ -1147,6 +1234,7 @@ function render() {
   text("channelsTotal", state.channels.length);
   text("channelBadge", state.channels.length);
   text("membersTotal", state.channels.reduce((sum, channel) => sum + channel.members.length, 0));
+  updateSidebar();
   text("guildName", state.guild?.name ? state.guild.name + " · Echtzeitübersicht" :
     "Verbindung zum Discord-Server herstellen");
 
@@ -1404,6 +1492,7 @@ async function refresh() {
   if (!state.loggedIn || state.refreshing || state.drag || state.pending.size || state.channelSettingsBusy ||
       Date.now() < (state.refreshBackoffUntil || 0)) return;
   state.refreshing = true;
+  const requestEpoch = state.voiceViewEpoch;
   state.lastRefreshAt = Date.now();
   if (!state.channels.length) loading();
   try {
@@ -1411,8 +1500,14 @@ async function refresh() {
     if (!Array.isArray(result.channels)) throw new Error("Bot-Antwort ohne Sprachkanäle.");
     if (!state.loggedIn || state.drag || state.pending.size || state.channelSettingsBusy) return; // Interaction began during fetch.
     const nextChannels = result.channels.filter(c => c && Array.isArray(c.members));
-    const changes = voiceMembershipChanges(state.channels, nextChannels, state.voiceSeen);
-    state.voiceStatusMotion = voiceStatusChanges(state.channels, nextChannels, state.voiceSeen);
+    const animate = voiceMotionAllowed(state, requestEpoch, document.hidden);
+    const changes = voiceMembershipChanges(state.channels, nextChannels, state.voiceSeen && animate);
+    state.voiceStatusMotion = voiceStatusChanges(state.channels, nextChannels, state.voiceSeen && animate);
+    const canGreet = state.activeTab === "voice" && !document.hidden && state.prefs.motion && state.prefs.joinGreeting &&
+      !globalThis.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+    trackVoiceGreetings(nextChannels, changes.joining, Date.now(), canGreet);
+    // A snapshot taken while away is baseline data, never a welcome event.
+    if (state.activeTab === "voice" && !document.hidden && requestEpoch === state.voiceViewEpoch) state.suppressNextVoiceMotion = false;
     state.voiceEntering = changes.entering;
     state.voiceLeaving = changes.leaving;
     state.voiceJoining = changes.joining;
@@ -1431,6 +1526,7 @@ async function refresh() {
     state.refreshFailures = 0;
     state.refreshBackoffUntil = 0;
     syncPreferenceStatus();
+    updateSidebar();
     connected(true);
     notice("");
     if (!unchanged) render();
@@ -1647,6 +1743,7 @@ $("logout").addEventListener("click", async () => {
   state.refreshFailures = 0;
   state.refreshBackoffUntil = 0;
   state.voiceSeen = false;
+  stopVoiceMotion();
   state.channels = [];
   state.observed.clear();
   state.guild = null;
@@ -1665,10 +1762,12 @@ $("logout").addEventListener("click", async () => {
 });
 $("refresh").addEventListener("click", () => refresh());
 document.addEventListener("visibilitychange", () => {
+  stopVoiceMotion();
   if (!document.hidden && state.loggedIn && state.prefs.autoRefresh && state.prefs.refreshOnFocus && (!state.prefs.refreshOnlyVoice || state.activeTab === "voice")) refresh();
 });
 bindSettings();
 renderSettings();
+updateSidebar();
 updateSoundboardSources([]);
 renderSoundboard();
 begin();
