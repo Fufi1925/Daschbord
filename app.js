@@ -472,7 +472,7 @@ function updateSoundboardSources(sources) {
   const board = state.soundboard;
   const seen = new Set();
   const valid = Array.isArray(sources) ? sources.filter(source => {
-    if (!source || typeof source.name !== "string" || !validSoundSource(String(source.id))) return false;
+    if (!source || typeof source.name !== "string" || !validSoundScope(String(source.id))) return false;
     const id = String(source.id);
     if (seen.has(id)) return false;
     seen.add(id);
@@ -487,6 +487,9 @@ function updateSoundboardSources(sources) {
     board.sourcesLoaded = true;
   }
   const available = board.sources;
+  if (available.length && !available.some(source => String(source.id) === "all")) {
+    available.unshift({id: "all", name: "Alle Server (" + available.length + ")"});
+  }
   const select = $("soundboardSource");
   const fragment = document.createDocumentFragment();
   if (available.length) {
