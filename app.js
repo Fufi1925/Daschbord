@@ -617,103 +617,6 @@ async function loadSoundboardSources() {
     renderSoundboard();
   }
 }
-async function fetchSoundboardSource(sourceId, force = false) {
-  if (!validSoundSource(sourceId)) throw new Error("Unbekannter Sound-Server.");
-  const board = state.soundboard;
-  const cached = board.sourceCache.get(sourceId);
-  if (!force && cached && Date.now() - cached.at < 120000) return cached.sounds;
-  const query = "/api/voice?view=sounds&source=" + encodeURIComponent(sourceId) +
-    (force ? "&refresh=1" : "");
-  const result = await request(query);
-  if (!Array.isArray(result.sounds)) throw new Error("Ungültige Soundliste.");
-  if (!board.sourcesLoaded && Array.isArray(result.sources)) updateSoundboardSources(result.sources);
-  board.botChannelId = result.bot_channel_id || board.botChannelId;
-  const source = board.sources.find(s => String(s.id) === sourceId);
-  const mapped = result.sounds.filter(sound => sound && typeof sound.name === "string" &&
-    /^[1-9]\d{0,19}$/.test(String(sound.id))).map(sound => ({
-      ...sound, source_guild_id: sourceId, source_name: source?.name || ""
-    }));
-  board.sourceCache.set(sourceId, {at: Date.now(), sounds: mapped});
-  return mapped;
-}
-async function loadAllSoundboards(force = false) {
-  const board = state.soundboard;
-  const sources = [...board.sources].filter(s => validSoundSource(String(s.id)));
-  if (!sources.length) {
-    board.error = "Serverliste ist nicht geladen.";
-    text("soundboardStatus", board.error);
-    renderSoundboard();
-    return;
-  }
-  const requestId = ++board.requestVersion;
-  board.loading = true;
-  board.loaded = false;
-  board.error = "";
-  board.sounds = [];
-  board.allProgress = {completed:0,total:sources.length,failed:0};
-  text("soundboardStatus", "0/" + sources.length + " Server");
-  renderSoundboard();
-  let cursor = 0;
-  let batches = 0;
-  const seen = new Set();
-  try {
-    // The bot fetches a small, bounded page concurrently, then returns a
-    // cursor. This avoids launching 130 separate Vercel functions at once.
-    while (state.loggedIn && requestId === board.requestVersion && batches++ < 80) {
-      let result;
-      try {
-        result = await request("/api/voice?view=sounds&source=all&cursor=" + cursor +
-          (force ? "&refresh=1" : ""));
-      } catch (error) {
-        board.error = "Ein Teil der Server konnte nicht geladen werden: " + error.message;
-        break;
-      }
-      if (!state.loggedIn || requestId !== board.requestVersion) return;
-      if (!Array.isArray(result.sounds)) {
-        board.error = "Ungültige Server-Soundliste.";
-        break;
-      }
-      for (const raw of result.sounds) {
-        const source = String(raw?.source_guild_id || "");
-        if (!raw || typeof raw.name !== "string" ||
-            !/^[1-9]\d{0,19}$/.test(String(raw.id)) ||
-            !validSoundSource(source)) continue;
-        const key = favoriteKey(raw, source);
-        if (!seen.has(key)) {
-          seen.add(key);
-          board.sounds.push({...raw, source_guild_id:source});
-        }
-      }
-      const scanned = Number(result.scanned_sources);
-      const total = Number(result.total_sources);
-      board.allProgress.completed = Number.isSafeInteger(scanned) && scanned >= 0 ? scanned : cursor;
-      board.allProgress.total = Number.isSafeInteger(total) && total > 0 ? total : sources.length;
-      board.allProgress.failed += Math.max(0,Number(result.unavailable_sources) || 0);
-      text("soundboardStatus", board.allProgress.completed + "/" + board.allProgress.total +
-        " Server · " + board.sounds.length + " Sounds" +
-        (board.allProgress.failed ? " · " + board.allProgress.failed + " nicht erreichbar" : ""));
-      renderSoundboard();
-      const next = result.next_cursor;
-      if (next === null || next === undefined || next === "") break;
-      const parsed = Number(next);
-      if (!Number.isSafeInteger(parsed) || parsed <= cursor || parsed > 5000) {
-        board.error = "Server-Soundliste enthält einen ungültigen Cursor.";
-        break;
-      }
-      cursor = parsed;
-    }
-  } finally {
-    if (requestId === board.requestVersion) {
-      board.loaded = true;
-      board.loading = false;
-      if (board.allProgress.failed >= board.allProgress.total && !board.sounds.length) {
-        board.error = "Alle Sound-Server sind zurzeit nicht erreichbar.";
-      }
-      if (board.error) text("soundboardStatus", board.error);
-      renderSoundboard();
-    }
-  }
-}
 async function loadSoundboard(force = false) {
   if (!state.loggedIn) return;
   const board = state.soundboard;
@@ -1268,8 +1171,8 @@ $("logout").addEventListener("click", async () => {
     sources: [], sourcesLoaded: false, sourcesLoading: false, sourceError: "",
     sounds: [], loading: false, loaded: false, error: "", playing: false,
     channelId: "", botChannelId: null, sourceId: "", view: "favorites",
-    favorites: restoreFavorites(), requestVersion: 0, visibleLimit: 120,
-    sourceCache: new Map(), allProgress: null
+    favorites: restoreFavorites(), requestVersion: 0, visibleLimit: 160,
+    scannedSources: 0, totalSources: 0, unavailableSources: 0
   };
   text("soundboardStatus", "Bitte anmelden, um das Soundboard zu sehen.");
   renderSoundboard();
