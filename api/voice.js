@@ -23,7 +23,7 @@ function cloudtixRequest(path, method, body) {
   }
   const headers = {
     authorization: "Bearer " + process.env.CLOUDTIX_API_KEY,
-    "x-cloudtix-actor": assertion(method, target.pathname, body)
+    "x-cloudtix-actor": assertion(method, target.pathname, body, target.search.slice(1))
   };
   if (body) {
     headers["content-type"] = "application/json";
@@ -70,6 +70,9 @@ export default async function handler(req,res) {
   const guild = process.env.VOICE_GUILD_ID;
   let path = "/api/v1/personal-voice/" + guild;
   let body = "";
+  if (req.method === "GET" && req.query?.view === "sources") {
+    path += "/sources";
+  }
   if (req.method === "GET" && req.query?.view === "sounds") {
     const source = req.query?.source;
     if (source && source !== "default" && !snowflake.test(String(source))) {
