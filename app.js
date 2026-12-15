@@ -659,43 +659,69 @@ async function loadAllSoundboards(force = false) {
   board.loaded = false;
   board.error = "";
   board.sounds = [];
-  board.allProgress = {completed:0, total:sources.length, failed:0};
+  board.allProgress = {completed:0,total:sources.length,failed:0};
   text("soundboardStatus", "0/" + sources.length + " Server");
   renderSoundboard();
-  let next = 0;
-  let lastRender = 0;
-  const scan = async () => {
-    while (next < sources.length && state.loggedIn && requestId === board.requestVersion) {
-      const current = sources[next++];
-      let sounds = [];
-      let failed = false;
+  let cursor = 0;
+  let batches = 0;
+  const seen = new Set();
+  try {
+    // The bot fetches a small, bounded page concurrently, then returns a
+    // cursor. This avoids launching 130 separate Vercel functions at once.
+    while (state.loggedIn && requestId === board.requestVersion && batches++ < 80) {
+      let result;
       try {
-        sounds = await fetchSoundboardSource(String(current.id), force);
-      } catch {
-        failed = true; // One forbidden/empty/broken guild must never hide other guilds.
+        result = await request("/api/voice?view=sounds&source=all&cursor=" + cursor +
+          (force ? "&refresh=1" : ""));
+      } catch (error) {
+        board.error = "Ein Teil der Server konnte nicht geladen werden: " + error.message;
+        break;
       }
       if (!state.loggedIn || requestId !== board.requestVersion) return;
-      if (!failed) board.sounds.push(...sounds);
-      board.allProgress.completed++;
-      if (failed) board.allProgress.failed++;
-      const {completed,total,failed:failures} = board.allProgress;
-      text("soundboardStatus", completed + "/" + total + " Server · " +
-        board.sounds.length + " Sounds" + (failures ? " · " + failures + " nicht erreichbar" : ""));
-      if (completed - lastRender >= 3 || completed === total) {
-        lastRender = completed;
-        renderSoundboard();
+      if (!Array.isArray(result.sounds)) {
+        board.error = "Ungültige Server-Soundliste.";
+        break;
       }
+      for (const raw of result.sounds) {
+        const source = String(raw?.source_guild_id || "");
+        if (!raw || typeof raw.name !== "string" ||
+            !/^[1-9]\d{0,19}$/.test(String(raw.id)) ||
+            !validSoundSource(source)) continue;
+        const key = favoriteKey(raw, source);
+        if (!seen.has(key)) {
+          seen.add(key);
+          board.sounds.push({...raw, source_guild_id:source});
+        }
+      }
+      const scanned = Number(result.scanned_sources);
+      const total = Number(result.total_sources);
+      board.allProgress.completed = Number.isSafeInteger(scanned) && scanned >= 0 ? scanned : cursor;
+      board.allProgress.total = Number.isSafeInteger(total) && total > 0 ? total : sources.length;
+      board.allProgress.failed += Math.max(0,Number(result.unavailable_sources) || 0);
+      text("soundboardStatus", board.allProgress.completed + "/" + board.allProgress.total +
+        " Server · " + board.sounds.length + " Sounds" +
+        (board.allProgress.failed ? " · " + board.allProgress.failed + " nicht erreichbar" : ""));
+      renderSoundboard();
+      const next = result.next_cursor;
+      if (next === null || next === undefined || next === "") break;
+      const parsed = Number(next);
+      if (!Number.isSafeInteger(parsed) || parsed <= cursor || parsed > 5000) {
+        board.error = "Server-Soundliste enthält einen ungültigen Cursor.";
+        break;
+      }
+      cursor = parsed;
     }
-  };
-  await Promise.all(Array.from({length:Math.min(3, sources.length)}, () => scan()));
-  if (requestId !== board.requestVersion) return;
-  board.loaded = true;
-  board.loading = false;
-  if (board.allProgress.failed === sources.length) {
-    board.error = "Alle Sound-Server sind zurzeit nicht erreichbar.";
-    text("soundboardStatus", board.error);
+  } finally {
+    if (requestId === board.requestVersion) {
+      board.loaded = true;
+      board.loading = false;
+      if (board.allProgress.failed >= board.allProgress.total && !board.sounds.length) {
+        board.error = "Alle Sound-Server sind zurzeit nicht erreichbar.";
+      }
+      if (board.error) text("soundboardStatus", board.error);
+      renderSoundboard();
+    }
   }
-  renderSoundboard();
 }
 async function loadSoundboard(force = false) {
   if (!state.loggedIn) return;
