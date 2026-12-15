@@ -45,7 +45,7 @@ test("server mute and deafen are distinct and preserve moderation semantics", ()
 
 test("participant status is rendered next to the name, separate from the green timer and actions", () => {
   assert.match(source, /nameLine\.append\(el\("span", "member-name"/);
-  assert.match(source, /nameLine\.append\(statusIcons\)/);
+  assert.match(source, /slot\.append\(statusIcons\)/);
   assert.match(source, /names\.append\(nameLine, sub\)/);
   assert.match(source, /member\.server_muted === true/);
   assert.match(source, /runAction\(muted \? "unmute" : "mute"/);
