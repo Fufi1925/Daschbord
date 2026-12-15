@@ -26,6 +26,7 @@ function boot(authenticated) {
         },
         focus() {},
         replaceChildren() {},
+        setAttribute() {},
         addEventListener(name, callback) { handlers.set(id + ":" + name, callback); }
       });
     }
