@@ -420,6 +420,12 @@ function openMoveDialog(member, channel) {
 }
 function updateSoundboardChannels() {
   const select = $("soundboardChannel");
+  // Do not tear down the target selector and sound cards every 4 seconds.
+  // Replacing an open native select interrupts clicks and scrolling.
+  const signature = state.channels.map(channel => String(channel.id) + ":" + String(channel.name)).join("|");
+  if (state.soundboard.channelSignature === signature &&
+      state.soundboard.channelId === String(select.value || "")) return;
+  state.soundboard.channelSignature = signature;
   const wanted = state.soundboard.channelId || String(select.value || "");
   const fragment = document.createDocumentFragment();
   const placeholder = el("option", "", "Talk wählen");
