@@ -307,3 +307,41 @@ test("all-servers mode combines paginated guild sounds and plays with the real s
   assert.equal(posts[0].source_guild_id,REMOTE);
   assert.equal(posts[0].channel_id,TALK);
 });
+
+
+test("failed voice request shows a durable error instead of endless connecting animation", async () => {
+  const err = "CloudTIX ist über den konfigurierten HTTPS-Endpunkt nicht erreichbar.";
+  const respond = (status, data) => ({ok:status<300,status,async json(){return data;}});
+  const {context, element} = boot({}, async path => {
+    if (path === "/api/auth") return respond(200,{authenticated:false,configured:true});
+    if (path === "/api/voice") return respond(502,{error:err});
+    throw Error("Unexpected request "+path);
+  });
+  await new Promise(resolve => setImmediate(resolve));
+  runInContext("state.loggedIn=true",context);
+  await runInContext("refresh()",context);
+  assert.equal(element("notice").textContent,err);
+  assert.equal(element("connection").textContent,"Offline");
+  await runInContext("refresh()",context);
+  assert.equal(element("notice").textContent,err);
+  assert.equal(runInContext("state.voiceError",context),err);
+});
+
+test("on restored session, sound server list loads despite stalled voice snapshot", async () => {
+  const HOME = "1478393424032960686", REMOTE = "1530378233579704370";
+  const respond = (status, data) => ({ok:status<300,status,async json(){return data;}});
+  const {context, element} = boot({}, async path => {
+    if (path === "/api/auth") return respond(200,{authenticated:true,configured:true});
+    if (path === "/api/voice") return new Promise(() => {});
+    if (path === "/api/voice?view=sources") return respond(200,{sources:[
+      {id:HOME,name:"Heimat"},{id:REMOTE,name:"Quellserver"},{id:"default",name:"Discord"}
+    ]});
+    throw Error("Unexpected request "+path);
+  });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(runInContext("state.loggedIn",context),true);
+  assert.equal(runInContext("state.soundboard.sourcesLoaded",context),true);
+  assert.ok(runInContext("state.soundboard.sources.length",context) >= 3);
+  assert.doesNotMatch(element("soundboardStatus").textContent,/Bitte anmelden/);
+  assert.match(element("notice").textContent,/Sprachkanäle werden/);
+});
