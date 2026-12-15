@@ -344,3 +344,71 @@ button.nav.active{background:#34353d}
 @media(max-width:1180px){.voice-bottom-layout{grid-template-columns:1fr}.soundboard-panel{max-width:none}.soundboard-list{grid-template-columns:repeat(4,minmax(0,1fr))}}
 @media(max-width:690px){.voice-bottom-layout{gap:12px;margin-top:15px}.voice-quick-guide{min-height:0;padding:16px}.voice-quick-guide h2{font-size:16px}.voice-quick-guide p{font-size:11px}.soundboard-list{grid-template-columns:repeat(3,minmax(0,1fr));padding:0 11px 14px}.soundboard-head{padding:16px 13px}.soundboard-target{padding:13px 13px 0}.soundboard-status{margin:12px 13px}.soundboard-foot{padding:10px 13px}.soundboard-tile{min-height:92px}.member-action{width:28px!important;height:31px}.member-action svg{width:14px;height:14px}.member-actions{gap:2px}.member-drag{min-width:0;flex:1}}
 @media(max-width:370px){.member-action{width:25px!important;height:28px}.member-action svg{width:13px;height:13px}.member-avatar,.avatar-letter{width:27px;height:27px}}
+
+
+/* Compact one-tab voice controls (no explanatory cards or excessive scrolling). */
+#voiceView .heading-row h1{font-size:clamp(25px,2.4vw,31px);margin:7px 0 3px}
+#voiceView .heading-row{align-items:center}
+#voiceView .summary{margin-top:16px;gap:8px}
+#voiceView .summary-item{min-height:63px;padding:10px 12px;gap:10px}
+#voiceView .summary-icon{height:34px;width:34px;border-radius:9px}
+#voiceView .summary-icon svg{height:17px;width:17px}
+#voiceView .summary-item strong{font-size:21px}
+#voiceView .summary-item small{font-size:10px;margin-top:3px}
+#voiceView .section-title{margin:19px 0 10px;align-items:center}
+#voiceView .section-title p{margin:2px 0 0;font-size:10px}
+#voiceView .channel-head{min-height:47px;padding:10px 12px}
+#voiceView .member-row{min-height:46px;padding:5px 6px}
+#voiceView .member-list{padding:5px;min-height:44px;gap:1px}
+#voiceView .channel-toolbar{margin-bottom:10px;gap:7px}
+#voiceView .channel-toolbar input,#voiceView .channel-toolbar select{padding:8px 10px}
+.create-channel-btn,.soundboard-jump{border:1px solid #444753;background:#292b34;color:#e3e5ee;font-size:12px;font-weight:750;border-radius:9px;padding:8px 11px;white-space:nowrap;line-height:1.45}
+.create-channel-btn:hover,.soundboard-jump:hover{background:#363946;border-color:#747ef1}
+.create-channel-btn{background:#515cd1;border-color:#5865db;color:#fff}
+.create-channel-btn:hover{background:#6672ed}
+.soundboard-jump{color:#c3c6ff}
+.voice-bottom-layout{display:flex;justify-content:flex-end;align-items:start;margin-top:12px;gap:0}
+.voice-quick-guide{display:none!important}
+.soundboard-panel{width:min(100%,520px);box-shadow:none;border-radius:12px}
+.soundboard-head{min-height:43px;padding:9px 12px;gap:9px}
+.soundboard-head h2{margin:0;font-size:15px;font-weight:770;letter-spacing:-.25px}
+.soundboard-head h2 span{color:#9aa0ff;margin-right:5px}
+.soundboard-reload{height:28px;width:29px;font-size:17px}
+.soundboard-controls{padding:9px 12px 0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+.soundboard-controls label{font-size:10px;font-weight:700;color:#9da1b0;min-width:0}
+.soundboard-controls select{display:block;width:100%;margin-top:3px;border:1px solid #404450;border-radius:8px;background:#282a33;color:#edf0fa;font-size:11px;padding:7px;min-width:0;text-overflow:ellipsis}
+.soundboard-status{margin:5px 12px 0;min-height:0;font-size:10px;color:#b9becc}
+.soundboard-status:empty{display:none}
+.soundboard-list{grid-template-columns:repeat(4,minmax(0,1fr));gap:5px;padding:9px 12px 12px;max-height:210px}
+.soundboard-tile{min-height:69px;padding:7px 3px;gap:2px;border-radius:8px}
+.soundboard-emoji{font-size:21px;line-height:1.1;min-height:24px}
+.soundboard-custom-emoji{width:26px;height:26px}
+.soundboard-name{font-size:10px}
+.soundboard-empty{font-size:11px;margin:12px 0}
+.soundboard-foot{display:none!important}
+.move-dialog form{display:flex;flex-direction:column;gap:8px}
+.move-dialog form h2{margin:0 0 6px}
+.move-dialog form input,.move-dialog form select{width:100%;border:1px solid #525562;border-radius:9px;background:#181920;color:#fff;font-size:13px;padding:11px 12px}
+.move-dialog form label{margin:7px 0 0}
+.move-dialog .dialog-error{margin:4px 0 0;font-size:11px;color:#ff8f98;min-height:0}
+.move-dialog .dialog-error:empty{display:none}
+.move-dialog-actions{margin-top:14px}
+.move-dialog-actions .danger-button{background:#d32e41;border-color:#df4357}
+.move-dialog-actions .danger-button:hover{background:#e54455}
+@media(max-width:900px){.soundboard-panel{width:100%}}
+@media(max-width:690px){
+ #voiceView .summary{margin-top:12px}
+ #voiceView .summary-item{min-height:62px;padding:9px 7px}
+ #voiceView .summary-item strong{font-size:18px}
+ #voiceView .summary-network strong{font-size:12px}
+ #voiceView .section-title{margin:16px 0 9px}
+ #voiceView .channel-toolbar input{flex:1;min-width:120px}
+ #voiceView .channel-toolbar select{max-width:130px}
+ .create-channel-btn,.soundboard-jump{padding:8px;font-size:11px}
+ .soundboard-panel{border-radius:11px}
+ .soundboard-controls{gap:7px}
+ .soundboard-list{grid-template-columns:repeat(4,minmax(0,1fr));max-height:180px}
+ .soundboard-tile{min-height:65px}
+ .soundboard-name{font-size:9px}
+}
+@media(max-width:380px){.soundboard-list{grid-template-columns:repeat(3,minmax(0,1fr))}}
