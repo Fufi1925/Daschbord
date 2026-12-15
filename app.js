@@ -1332,12 +1332,12 @@ async function refresh() {
     const nextChannels = result.channels.filter(c => c && Array.isArray(c.members));
     const changes = voiceMembershipChanges(state.channels, nextChannels, state.voiceSeen);
     state.voiceStatusMotion = voiceStatusChanges(state.channels, nextChannels, state.voiceSeen);
-    state.voiceSeen = true;
     state.voiceEntering = changes.entering;
     state.voiceLeaving = changes.leaving;
     state.voiceJoining = changes.joining;
     state.voiceMoving = changes.moving;
-    const unchanged = JSON.stringify(state.channels) === JSON.stringify(nextChannels) && state.voiceSeen;
+    const unchanged = state.voiceSeen && JSON.stringify(state.channels) === JSON.stringify(nextChannels);
+    state.voiceSeen = true;
     state.channels = nextChannels;
     observeMissingStarts();
     state.guild = result.guild || null;
