@@ -4,9 +4,21 @@ const query=new URLSearchParams(location.search);
 const challenge=query.get("id")||"";
 let busy=false;
 function status(message){$("pairMessage").textContent=message;}
+function apiErrorMessage(body,status){
+ const candidates=[body?.error?.message,body?.error?.detail,body?.error,body?.message,body?.detail];
+ const msg=candidates.find(v=>typeof v==="string"&&v.trim()&&v!=="[object Object]");
+ const code=typeof body?.error?.code==="string"?body.error.code:"";
+ if(status===429||/rate.?limit|too_many/i.test(code))return "Zu viele Anmeldeanfragen. Bitte versuche es in einer Minute erneut.";
+ if(status===403&&!msg)return "Diese Anfrage wurde aus Sicherheitsgründen abgelehnt.";
+ return msg?msg.trim().slice(0,240):"Serverfehler ("+status+"). Bitte erneut versuchen.";
+}
 async function call(op,method="GET",payload={}){
  const response=await fetch("/api/auth?op="+encodeURIComponent(op),{method,credentials:"same-origin",cache:"no-store",headers:method==="POST"?{"Content-Type":"application/json"}:{},...(method==="POST"?{body:JSON.stringify(payload)}:{}),signal:AbortSignal.timeout(15000)});
- const body=await response.json();if(!response.ok)throw Error(body.error||"Anmeldung nicht verfügbar.");return body;
+ let body;
+ try{body=await response.json();}catch{body=null;}
+ if(!response.ok)throw Error(apiErrorMessage(body,response.status));
+ if(!body||typeof body!=="object")throw Error("Ungültige Serverantwort.");
+ return body;
 }
 async function initialize(){
  if(query.get("result")==="confirm"){
@@ -17,7 +29,7 @@ async function initialize(){
  }else{status("Dieser Anmeldevorgang ist abgelaufen. Öffne CloudTIX Voice erneut.");}
 }
 $("pairForm").addEventListener("submit",async e=>{
- e.preventDefault();if(busy)return;busy=true;$("pairContinue").disabled=true;
+ e.preventDefault();if(busy)return;busy=true;$("pairContinue").disabled=true;status("Code wird geprüft …");
  try{
   const result=await call("authorize","POST",{id:challenge,code:$("pairCode").value.trim()});
   const url=new URL(result.url);if(url.origin!=="https://discord.com"||url.pathname!=="/oauth2/authorize")throw Error("Ungültige Anmeldung.");
