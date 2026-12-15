@@ -289,9 +289,12 @@ function renderInsights() {
   text("insightGuild", state.guild?.name || "—");
   text("insightGuildId", state.guild?.id || "—");
   text("insightTotalChannels", channels.length);
-  const source = humans.some(m => m.duration_source === "voice_stats")
+  const source = humans.some(m => m.duration_source === "voice_stats" && joinedAt(m))
     ? "Voice-Stats / Live-Erfassung"
-    : humans.some(m => joinedAt(m)) ? "Seit erster Live-Erfassung" : "Keine Laufzeitdaten";
+    : humans.some(m => joinedAt(m)) ? "Seit Bot-Live-Erfassung"
+    : humans.some(m => channels.some(ch => ch.members.includes(m) &&
+        memberStart(m, ch).source === "dashboard")) ? "Seit erster Dashboard-Anzeige"
+    : "Keine Laufzeitdaten";
   text("insightBasis", source);
   text("overviewGuild", state.guild?.name || "Dein Sprachserver");
   text("overviewOccupancy", occupied.length + "/" + channels.length);
