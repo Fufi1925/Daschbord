@@ -6,8 +6,8 @@
   <meta name="theme-color" content="#111214">
   <meta name="description" content="CloudTIX Voice Control – privates Sprachkanal-Dashboard">
   <title>CloudTIX · Voice Control</title>
-  <link rel="stylesheet" href="/styles.css?v=voice-dashboard-3">
-  <script src="/app.js?v=voice-dashboard-3" defer></script>
+  <link rel="stylesheet" href="/styles.css?v=voice-soundboard-4">
+  <script src="/app.js?v=voice-soundboard-4" defer></script>
 </head>
 <body>
 <div class="layout">
@@ -85,6 +85,30 @@
       <section id="channels" class="channels" aria-label="Alle Sprachkanäle">
         <div class="placeholder"><span class="placeholder-icon">◖))</span><strong>Keine Sprachkanäle geladen</strong><small>Die Live-Übersicht erscheint nach der Verbindung.</small></div>
       </section>
+      <div class="voice-bottom-layout">
+        <aside class="voice-quick-guide">
+          <div class="guide-label">SCHNELLE MODERATION</div>
+          <h2>Dein Talk. Deine Kontrolle.</h2>
+          <p>Ziehe Mitglieder in andere Sprachkanäle oder nutze den Verschieben-Button. Das rote Telefonsymbol trennt eine Person nur aus dem aktuellen Talk – nicht vom Discord-Server.</p>
+          <div class="guide-badges"><span>↔ Verschieben</span><span>◉ Server-Mute</span><span>✕ Trennen</span></div>
+        </aside>
+        <section class="soundboard-panel" aria-labelledby="soundboardHeading">
+          <header class="soundboard-head">
+            <div class="soundboard-symbol" aria-hidden="true">♫</div>
+            <div class="soundboard-title"><div class="eyebrow">DISCORD · LIVE</div><h2 id="soundboardHeading">Soundboard<span class="heading-dot">.</span></h2><p>Server-Sounds und Discord-Standardsounds</p></div>
+            <button type="button" class="soundboard-reload" id="soundboardReload" aria-label="Soundboard aktualisieren" title="Soundboard aktualisieren">↻</button>
+          </header>
+          <div class="soundboard-target">
+            <label for="soundboardChannel">IN DIESEM SPRACHKANAL ABSPIELEN</label>
+            <select id="soundboardChannel"><option value="">Sprachkanal auswählen …</option></select>
+          </div>
+          <p id="soundboardStatus" class="soundboard-status" role="status" aria-live="polite">Soundboard wird geladen …</p>
+          <div class="soundboard-list" id="soundboardSounds" aria-label="Verfügbare Sounds">
+            <p class="soundboard-empty">Noch keine Sounds geladen.</p>
+          </div>
+          <div class="soundboard-foot">Antippen spielt direkt über CloudTIX im ausgewählten Talk ab. Der Bot muss dafür mit diesem Talk verbunden sein; falls er noch frei ist, verbindet er sich beim ersten Sound automatisch.</div>
+        </section>
+      </div>
       </div>
       <section id="insightsView" class="insights-view" hidden aria-labelledby="insightsHeading">
         <div class="heading-row">
@@ -162,6 +186,15 @@
   </main>
 </div>
 
+<dialog id="moveDialog" class="move-dialog" aria-labelledby="moveDialogTitle">
+  <form id="moveForm">
+    <h2 id="moveDialogTitle">Mitglied verschieben</h2>
+    <p id="moveMemberLabel">Wähle den gewünschten Sprachkanal.</p>
+    <label for="moveTarget">ZIEL-SPRACHKANAL</label>
+    <select id="moveTarget" required></select>
+    <div class="move-dialog-actions"><button type="button" id="moveCancel">Abbrechen</button><button type="submit">Verschieben</button></div>
+  </form>
+</dialog>
 <div id="authScreen" class="auth">
   <div class="auth-card">
     <div class="auth-mark"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round"><path d="M7.5 18.5h9a4.5 4.5 0 0 0 .45-8.98A6 6 0 0 0 5.2 11.6 3.5 3.5 0 0 0 7.5 18.5Z"/></svg></div>
