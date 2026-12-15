@@ -12,9 +12,47 @@ const ICON = Object.freeze({
 });
 
 const DEFAULT_PREFS = Object.freeze({
-  autoRefresh: true, interval: 4, showBots: true, showEmpty: true,
-  showTimes: true, compact: false, confirmDisconnect: false
+  "autoRefresh": true,
+  "interval": 4,
+  "refreshOnFocus": true,
+  "refreshOnlyVoice": false,
+  "showRefreshTime": true,
+  "showConnection": true,
+  "showSummary": true,
+  "showBots": true,
+  "showEmpty": true,
+  "compact": false,
+  "showAvatars": true,
+  "showPresence": true,
+  "showUsernames": false,
+  "showTimes": true,
+  "showChannelTimes": true,
+  "showCategories": true,
+  "showChannelStatus": true,
+  "showCounts": true,
+  "showStatusIcons": true,
+  "channelLayout": "auto",
+  "defaultSort": "order",
+  "showMuteAction": true,
+  "showDeafenAction": true,
+  "showMoveAction": true,
+  "showDisconnectAction": true,
+  "dragEnabled": true,
+  "confirmDisconnect": false,
+  "motion": true,
+  "joinGreeting": true,
+  "soundMotion": true,
+  "showToasts": true,
+  "toastPosition": "top",
+  "toastDuration": 3500,
+  "showSoundboard": true,
+  "soundEmoji": true,
+  "showFavoriteStars": true,
+  "showSourceLabels": false,
+  "soundboardColumns": "auto"
 });
+const PREF_CHOICES = Object.freeze({"interval":[1,2,3,4,5,8,10,15,30,60],"channelLayout":["auto","single","two"],"defaultSort":["order","activity","duration","name"],"toastPosition":["top","bottom"],"toastDuration":[2000,3500,5000,8000],"soundboardColumns":["auto","three","four"]});
+const PREF_FIELDS = Object.freeze({"autoRefresh":"settingAutoRefresh","interval":"settingRefresh","refreshOnFocus":"settingFocusRefresh","refreshOnlyVoice":"settingVoiceOnly","showRefreshTime":"settingRefreshTime","showConnection":"settingTopConnection","showSummary":"settingSummary","showBots":"settingShowBots","showEmpty":"settingShowEmpty","compact":"settingCompact","showAvatars":"settingAvatars","showPresence":"settingPresence","showUsernames":"settingUsernames","showTimes":"settingShowTimes","showChannelTimes":"settingChannelTimes","showCategories":"settingCategories","showChannelStatus":"settingChannelStatus","showCounts":"settingCounts","showStatusIcons":"settingStatusIcons","channelLayout":"settingChannelLayout","defaultSort":"settingDefaultSort","showMuteAction":"settingMuteAction","showDeafenAction":"settingDeafenAction","showMoveAction":"settingMoveAction","showDisconnectAction":"settingDisconnectAction","dragEnabled":"settingDrag","confirmDisconnect":"settingConfirmDisconnect","motion":"settingMotion","joinGreeting":"settingGreeting","soundMotion":"settingSoundMotion","showToasts":"settingToasts","toastPosition":"settingToastPosition","toastDuration":"settingToastDuration","showSoundboard":"settingShowSoundboard","soundEmoji":"settingSoundEmoji","showFavoriteStars":"settingStars","showSourceLabels":"settingSourceLabels","soundboardColumns":"settingSoundColumns"});
 const PREF_KEY = "cloudtix.voice.prefs.v1";
 
 const FAVORITES_KEY = "cloudtix.voice.sound-favorites.v1";
@@ -62,18 +100,22 @@ function persistFavorites() {
   } catch { /* Keep favorites for this page if browser storage is disabled. */ }
 }
 
-function restorePreferences() {
-  let saved = {};
-  try {
-    if (typeof localStorage !== "undefined") saved = JSON.parse(localStorage.getItem(PREF_KEY) || "{}");
-  } catch { /* Browser storage disabled; use safe defaults. */ }
-  if (!saved || typeof saved !== "object" || Array.isArray(saved)) saved = {};
+function normalizePreferences(saved) {
   const prefs = {...DEFAULT_PREFS};
-  for (const key of ["autoRefresh", "showBots", "showEmpty", "showTimes", "compact", "confirmDisconnect"]) {
-    if (typeof saved[key] === "boolean") prefs[key] = saved[key];
+  if (!saved || typeof saved !== "object" || Array.isArray(saved)) return prefs;
+  for (const [key, fallback] of Object.entries(DEFAULT_PREFS)) {
+    const value = saved[key];
+    if (typeof fallback === "boolean" && typeof value === "boolean") prefs[key] = value;
+    else if (PREF_CHOICES[key]?.includes(value)) prefs[key] = value;
   }
-  if ([4, 8, 15, 30].includes(saved.interval)) prefs.interval = saved.interval;
+  if (typeof saved.showChannelTimes !== "boolean" && typeof saved.showTimes === "boolean") prefs.showChannelTimes = saved.showTimes;
   return prefs;
+}
+function restorePreferences() {
+  try {
+    if (typeof localStorage !== "undefined") return normalizePreferences(JSON.parse(localStorage.getItem(PREF_KEY) || "{}"));
+  } catch { /* Storage is optional; use validated defaults. */ }
+  return {...DEFAULT_PREFS};
 }
 const state = {
   channels: [], guild: null, loggedIn: false, refreshing: false, voiceError: "",
@@ -130,7 +172,14 @@ async function request(path, options = {}) {
     const res = await fetch(path, {credentials: "same-origin", cache: "no-store", ...options, signal: controller.signal});
     let body;
     try { body = await res.json(); } catch { body = {error: "Ungültige Serverantwort."}; }
-    if (!res.ok) throw new Error(String(body.error || "Serverfehler " + res.status));
+    if (!res.ok) {
+      const error = new Error(String(body.error || "Serverfehler " + res.status));
+      error.httpStatus = res.status;
+      const raw = res.headers.get("Retry-After");
+      const seconds = raw && Number.isFinite(Number(raw)) ? Number(raw) : raw ? (Date.parse(raw) - Date.now()) / 1000 : 0;
+      error.retryAfterMs = Number.isFinite(seconds) ? Math.max(0, seconds * 1000) : 0;
+      throw error;
+    }
     return body;
   } catch (error) {
     if (error?.name === "AbortError") {
@@ -156,8 +205,9 @@ function loading() {
 function toast(message, variant = "info", sound = null) {
   const node = $("toast");
   const kind = variant === true ? "error" : ["info", "success", "warning", "danger", "error", "sound"].includes(variant) ? variant : "info";
+  if (!state.prefs.showToasts && ["info","success","sound"].includes(kind)) return;
   node.textContent = message;
-  if (sound) {
+  if (sound && state.prefs.soundEmoji) {
     const emoji = soundboardSymbol(sound);
     if (emoji) node.prepend(emoji);
   }
@@ -169,7 +219,7 @@ function toast(message, variant = "info", sound = null) {
   void node.offsetWidth;
   node.classList.add("visible");
   clearTimeout(state.toastTimer);
-  state.toastTimer = setTimeout(() => node.classList.remove("visible"), 3500);
+  state.toastTimer = setTimeout(() => node.classList.remove("visible"), state.prefs.toastDuration);
 }
 function loginScreen(show) {
   $("authScreen").classList.toggle("hidden", !show);
@@ -190,64 +240,91 @@ function persistPreferences() {
     if (typeof localStorage !== "undefined") localStorage.setItem(PREF_KEY, JSON.stringify(state.prefs));
   } catch { /* Private mode / storage restrictions: settings remain for this page. */ }
 }
-function renderSettings() {
-  const toggles = {
-    settingAutoRefresh: "autoRefresh",
-    settingShowBots: "showBots",
-    settingShowEmpty: "showEmpty",
-    settingShowTimes: "showTimes",
-    settingCompact: "compact",
-    settingConfirmDisconnect: "confirmDisconnect"
-  };
-  for (const [id, key] of Object.entries(toggles)) $(id).checked = state.prefs[key];
-  $("settingRefresh").value = String(state.prefs.interval);
-  $("settingRefresh").disabled = !state.prefs.autoRefresh;
-  text("settingSyncState", state.prefs.autoRefresh
-    ? "Aktiv · alle " + state.prefs.interval + " Sekunden" : "Pausiert · nur manuelles Laden");
-  text("footerRefresh", state.prefs.autoRefresh
-    ? "Automatische Aktualisierung · " + state.prefs.interval + " Sekunden" : "Aktualisierung pausiert");
+const PREF_CLASSES = Object.freeze({"compact":"compact-rows","showSummary":"pref-no-summary","showRefreshTime":"pref-no-refresh-time","showConnection":"pref-no-connection","showAvatars":"pref-no-avatars","showPresence":"pref-no-presence","showUsernames":"pref-no-usernames","showCategories":"pref-no-categories","showChannelStatus":"pref-no-channel-status","showCounts":"pref-no-counts","showStatusIcons":"pref-no-status-icons","showMuteAction":"pref-no-mute","showDeafenAction":"pref-no-deafen","showMoveAction":"pref-no-move","showDisconnectAction":"pref-no-disconnect","dragEnabled":"pref-no-drag","motion":"pref-no-motion","joinGreeting":"pref-no-greeting","soundMotion":"pref-no-sound-motion","showSoundboard":"pref-no-soundboard","showFavoriteStars":"pref-no-stars","showSourceLabels":"pref-no-source-labels"});
+function applyPreferenceClasses() {
+  const p = state.prefs;
+  const classes = document.body?.classList;
+  if (!classes?.toggle) return;
+  for (const [key, className] of Object.entries(PREF_CLASSES)) {
+    classes.toggle(className, key === "compact" ? p[key] : !p[key]);
+  }
+  classes.toggle("pref-layout-single", p.channelLayout === "single");
+  classes.toggle("pref-layout-two", p.channelLayout === "two");
+  classes.toggle("pref-toast-bottom", p.toastPosition === "bottom");
+  classes.toggle("pref-sounds-three", p.soundboardColumns === "three");
+  classes.toggle("pref-sounds-four", p.soundboardColumns === "four");
+}
+function syncPreferenceStatus() {
+  const p = state.prefs;
+  const seconds = p.interval === 1 ? "1 Sekunde" : p.interval + " Sekunden";
+  const intervalLabel = p.autoRefresh ? "Alle " + seconds + (p.refreshOnlyVoice ? " · nur Voice" : "") : "Pausiert · manuell";
+  text("settingSyncState", intervalLabel);
+  text("footerRefresh", p.autoRefresh ? "Automatische Aktualisierung · " + intervalLabel : "Aktualisierung pausiert");
   text("settingsGuild", state.guild?.name || "Nicht verbunden");
   text("settingsGuildId", state.guild?.id || "—");
   text("settingsUpdated", state.lastUpdated || "—");
-  if (typeof document.body?.classList?.toggle === "function") {
-    document.body.classList.toggle("compact-rows", state.prefs.compact);
+}
+function renderSettings() {
+  const p = state.prefs;
+  for (const [key,id] of Object.entries(PREF_FIELDS)) {
+    const field = $(id);
+    if (!field) continue;
+    if (typeof DEFAULT_PREFS[key] === "boolean") field.checked = p[key];
+    else field.value = String(p[key]);
   }
+  $("settingRefresh").disabled = !p.autoRefresh;
+  $("settingVoiceOnly").disabled = !p.autoRefresh;
+  $("settingGreeting").disabled = !p.motion;
+  $("settingSoundMotion").disabled = !p.motion;
+  applyPreferenceClasses();
+  syncPreferenceStatus();
+}
+function filterSettings() {
+  const query = $("settingsSearch").value.trim().toLocaleLowerCase("de");
+  let found = 0;
+  for (const section of $("settingsView").querySelectorAll("[data-settings-group]")) {
+    let count = 0;
+    const heading = section.querySelector("h2").textContent.toLocaleLowerCase("de");
+    for (const row of section.querySelectorAll("[data-setting-row]")) {
+      const match = !query || (heading + " " + row.textContent).toLocaleLowerCase("de").includes(query);
+      row.hidden = !match;
+      if (match) count++;
+    }
+    section.hidden = count === 0;
+    found += count;
+  }
+  $("settingsNoResults").hidden = found > 0;
+  text("settingsMatchCount", found + " von " + Object.keys(PREF_FIELDS).length + " Einstellungen");
 }
 function bindSettings() {
-  const toggles = {
-    settingAutoRefresh: "autoRefresh",
-    settingShowBots: "showBots",
-    settingShowEmpty: "showEmpty",
-    settingShowTimes: "showTimes",
-    settingCompact: "compact",
-    settingConfirmDisconnect: "confirmDisconnect"
-  };
-  for (const [id, key] of Object.entries(toggles)) {
-    $(id).addEventListener("change", () => {
-      state.prefs[key] = $(id).checked;
+  for (const [key,id] of Object.entries(PREF_FIELDS)) {
+    const field = $(id);
+    if (!field) continue;
+    field.addEventListener("change", () => {
+      const fallback = DEFAULT_PREFS[key];
+      const value = typeof fallback === "boolean" ? field.checked : typeof fallback === "number" ? Number(field.value) : field.value;
+      if (typeof fallback !== "boolean" && !PREF_CHOICES[key]?.includes(value)) return;
+      state.prefs[key] = value;
       persistPreferences();
+      if (key === "defaultSort") $("channelSort").value = value;
       renderSettings();
-      if (state.channels.length) render();
+      if (["showBots","showEmpty","showTimes","showChannelTimes","defaultSort"].includes(key)) render();
+      if (key === "showSourceLabels") renderSoundboard();
+      if (["interval","autoRefresh","refreshOnlyVoice"].includes(key) && state.prefs.autoRefresh && !document.hidden &&
+          (!state.prefs.refreshOnlyVoice || state.activeTab === "voice")) refresh();
     });
   }
-  $("settingRefresh").addEventListener("change", () => {
-    const interval = Number($("settingRefresh").value);
-    if (![4, 8, 15, 30].includes(interval)) return;
-    state.prefs.interval = interval;
-    persistPreferences();
-    renderSettings();
-  });
-  $("settingsSync").addEventListener("click", () => {
-    refresh();
-    toast("Live-Daten werden aktualisiert …");
-  });
-  $("settingsReset").addEventListener("click", () => {
-    state.prefs = {...DEFAULT_PREFS};
-    persistPreferences();
-    renderSettings();
-    if (state.channels.length) render();
-    toast("Anzeigeeinstellungen zurückgesetzt.");
-  });
+  $("settingsSync").addEventListener("click", () => refresh());
+  $("settingsSearch").addEventListener("input", filterSettings);
+  for (const button of $("settingsView").querySelectorAll("[data-settings-jump]")) {
+    button.addEventListener("click", () => {
+      $("settingsSearch").value = "";
+      filterSettings();
+      $(button.dataset.settingsJump).scrollIntoView({block:"start",behavior:state.prefs.motion && !globalThis.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches ? "smooth" : "auto"});
+    });
+  }
+  $("channelSort").value = state.prefs.defaultSort;
+  filterSettings();
 }
 
 // Keep one SVG geometry for both states. A separate diagonal draws/retracts.
@@ -336,6 +413,7 @@ function showTab(next) {
   }
   if (target === "insights") renderInsights();
   if (target === "settings") renderSettings();
+  if (target === "voice" && state.prefs.autoRefresh && state.prefs.refreshOnlyVoice && !document.hidden) refresh();
 }
 function insightEntry(label, sub, count, max) {
   const entry = el("div", "insight-entry");
@@ -608,6 +686,7 @@ function renderSoundboard() {
       const symbol = soundboardSymbol(sound);
       if (symbol) play.append(symbol);
       play.append(el("span", "soundboard-name", sound.name));
+      if (state.prefs.showSourceLabels && serverName) play.append(el("span", "soundboard-source-name", serverName));
       play.addEventListener("click", () => playSound({...sound, source_guild_id: sourceId}, play));
       const star = el("button", "soundboard-star" + (active ? " active" : ""), active ? "★" : "☆");
       star.type = "button";
@@ -993,6 +1072,7 @@ function memberRow(member, channel) {
   const statusIcons = memberStatusIcons(member, motion);
   if (statusIcons) nameLine.append(statusIcons);
   names.append(nameLine, sub);
+  if (member.username && member.username !== member.name) names.append(el("span", "member-username", "@" + member.username));
   handle.append(names);
   handle.addEventListener("pointerdown", event => beginDrag(event, handle, member, channel));
   handle.addEventListener("pointermove", dragMove);
@@ -1096,7 +1176,7 @@ function render() {
     ident.append(voiceIcon, info);
     const amount = el("span", "channel-count", channel.members.length + (channel.user_limit ? "/" + channel.user_limit : "") + " im Talk");
     const oldest = Math.min(...channel.members.map(m => memberStart(m, channel).start).filter(Boolean), Infinity);
-    if (state.prefs.showTimes && Number.isFinite(oldest)) {
+    if (state.prefs.showChannelTimes && Number.isFinite(oldest)) {
       const since = el("time", "channel-live-time", elapsedText(oldest));
       since.dataset.joinedAt = String(oldest);
       since.title = "Älteste aktuell beobachtete Verbindung in diesem Kanal";
@@ -1144,7 +1224,7 @@ function render() {
   }
   // FLIP: the member visibly travels from the previous channel to the new one.
   // No blur/filter is applied; fallback CSS covers browsers without Web Animations.
-  if (movingFrom.size && typeof root.querySelectorAll === "function") {
+  if (movingFrom.size && state.prefs.motion && !globalThis.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches && typeof root.querySelectorAll === "function") {
     for (const row of root.querySelectorAll(".member-row.voice-member-move")) {
       const before = movingFrom.get(String(row.dataset.memberId));
       if (!before || typeof row.getBoundingClientRect !== "function") continue;
@@ -1232,7 +1312,7 @@ async function runAction(action, memberId, channelId = null) {
   } finally {
     // Do not tear down the SVG while a fast response is still animating it.
     const remaining = motionStarted ? 440 - (Date.now() - motionStarted) : 0;
-    if (remaining > 0 && !globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
+    if (remaining > 0 && state.prefs.motion && !globalThis.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches) {
       await new Promise(resolve => setTimeout(resolve, remaining));
     }
     state.pending.delete(id);
@@ -1241,7 +1321,7 @@ async function runAction(action, memberId, channelId = null) {
   }
 }
 function beginDrag(event, handle, member, channel) {
-  if (!event.isPrimary || (event.pointerType === "mouse" && event.button !== 0) ||
+  if (!state.prefs.dragEnabled || !event.isPrimary || (event.pointerType === "mouse" && event.button !== 0) ||
       member.bot || state.pending.has(String(member.id))) return;
   cancelDrag();
   const drag = {
@@ -1321,14 +1401,15 @@ function cancelDrag() {
   } catch { /* already released */ }
 }
 async function refresh() {
-  if (!state.loggedIn || state.refreshing || state.drag || state.pending.size) return;
+  if (!state.loggedIn || state.refreshing || state.drag || state.pending.size || state.channelSettingsBusy ||
+      Date.now() < (state.refreshBackoffUntil || 0)) return;
   state.refreshing = true;
   state.lastRefreshAt = Date.now();
   if (!state.channels.length) loading();
   try {
     const result = await request("/api/voice");
     if (!Array.isArray(result.channels)) throw new Error("Bot-Antwort ohne Sprachkanäle.");
-    if (state.drag || state.pending.size) return; // A drag has started since fetch began.
+    if (!state.loggedIn || state.drag || state.pending.size || state.channelSettingsBusy) return; // Interaction began during fetch.
     const nextChannels = result.channels.filter(c => c && Array.isArray(c.members));
     const changes = voiceMembershipChanges(state.channels, nextChannels, state.voiceSeen);
     state.voiceStatusMotion = voiceStatusChanges(state.channels, nextChannels, state.voiceSeen);
@@ -1347,11 +1428,17 @@ async function refresh() {
     text("settingsUpdated", syncTime);
     text("insightUpdated", syncTime);
     state.voiceError = "";
+    state.refreshFailures = 0;
+    state.refreshBackoffUntil = 0;
+    syncPreferenceStatus();
     connected(true);
     notice("");
     if (!unchanged) render();
   } catch (error) {
     state.voiceError = error.message;
+    state.refreshFailures = (state.refreshFailures || 0) + 1;
+    const delay = Math.min(60000, 2000 * 2 ** Math.min(state.refreshFailures - 1, 5));
+    state.refreshBackoffUntil = Date.now() + Math.max(delay, error.httpStatus === 429 ? 5000 : 0, error.retryAfterMs || 0);
     connected(false);
     notice(error.message);
     if (error.message === "Bitte anmelden.") {
@@ -1362,6 +1449,13 @@ async function refresh() {
   } finally {
     state.refreshing = false;
   }
+}
+function shouldAutoRefresh(snapshot, hidden, now) {
+  return snapshot.loggedIn && !hidden && snapshot.prefs.autoRefresh &&
+    (!snapshot.prefs.refreshOnlyVoice || snapshot.activeTab === "voice") &&
+    !snapshot.refreshing && !snapshot.drag && !snapshot.pending.size && !snapshot.channelSettingsBusy &&
+    now >= (snapshot.refreshBackoffUntil || 0) &&
+    now - snapshot.lastRefreshAt >= snapshot.prefs.interval * 1000;
 }
 async function begin() {
   try {
@@ -1382,8 +1476,7 @@ async function begin() {
     text("authError", "Website-Backend nicht erreichbar.");
   }
   setInterval(() => {
-    if (state.loggedIn && !document.hidden && state.prefs.autoRefresh &&
-        Date.now() - state.lastRefreshAt >= state.prefs.interval * 1000) refresh();
+    if (shouldAutoRefresh(state, document.hidden, Date.now())) refresh();
   }, 1000);
 }
 for (const id of ["navVoice", "mobileVoice"]) $(id).addEventListener("click", () => showTab("voice"));
@@ -1536,6 +1629,8 @@ $("authForm").addEventListener("submit", async event => {
     $("password").value = "";
     state.loggedIn = true;
     state.voiceError = "";
+    state.refreshFailures = 0;
+    state.refreshBackoffUntil = 0;
     loginScreen(false);
     renderSoundboard();
     loading();
@@ -1549,6 +1644,9 @@ $("logout").addEventListener("click", async () => {
   await request("/api/auth", {method: "DELETE"}).catch(() => {});
   state.loggedIn = false;
   state.voiceError = "";
+  state.refreshFailures = 0;
+  state.refreshBackoffUntil = 0;
+  state.voiceSeen = false;
   state.channels = [];
   state.observed.clear();
   state.guild = null;
@@ -1567,7 +1665,7 @@ $("logout").addEventListener("click", async () => {
 });
 $("refresh").addEventListener("click", () => refresh());
 document.addEventListener("visibilitychange", () => {
-  if (!document.hidden && state.loggedIn) refresh();
+  if (!document.hidden && state.loggedIn && state.prefs.autoRefresh && state.prefs.refreshOnFocus && (!state.prefs.refreshOnlyVoice || state.activeTab === "voice")) refresh();
 });
 bindSettings();
 renderSettings();
