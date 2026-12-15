@@ -132,6 +132,8 @@ test("selected external sound source is preserved and forwarded to the bot", asy
     throw new Error("Unexpected request: " + path);
   };
   const {context} = boot({}, fetcher);
+  // Let begin() finish its initial logged-out session check before test login.
+  await new Promise(resolve => setImmediate(resolve));
   runInContext('state.loggedIn=true; state.guild={id:"'+home+'",name:"Zielserver"};' +
     'state.channels=[{id:"'+channel+'",name:"Voice",members:[]}];', context);
   await runInContext("loadSoundboard()", context);
