@@ -101,6 +101,26 @@ export default async function handler(req,res) {
       body = JSON.stringify({
         channel_id: String(data.channel_id), source_guild_id: source ? String(source) : null
       });
+    } else if (["set_limit", "set_status", "clear_status"].includes(data.action)) {
+      if (!snowflake.test(String(data.channel_id || ""))) {
+        return json(res,400,{error:"Ungültiger Sprachkanal."});
+      }
+      const change = {action: data.action};
+      if (data.action === "set_limit") {
+        const limit = data.user_limit;
+        if (!Number.isInteger(limit) || limit < 0 || limit > 99) {
+          return json(res,400,{error:"Teilnehmerlimit muss zwischen 0 und 99 liegen."});
+        }
+        change.user_limit = limit;
+      } else if (data.action === "set_status") {
+        if (typeof data.status !== "string" || !data.status.trim() ||
+            Array.from(data.status).length > 500) {
+          return json(res,400,{error:"Kanalstatus muss 1 bis 500 Zeichen enthalten."});
+        }
+        change.status = data.status.trim();
+      }
+      path += "/channels/" + String(data.channel_id) + "/settings";
+      body = JSON.stringify(change);
     } else if (data.action === "create_channel") {
       const name = typeof data.name === "string" ? data.name.trim() : "";
       const limit = Number(data.user_limit);
