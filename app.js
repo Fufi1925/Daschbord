@@ -978,6 +978,7 @@ $("soundboardSource").addEventListener("change", () => {
   board.loaded = false;
   board.error = "";
   board.requestVersion++;
+  board.loading = false;
   $("soundboardSearch").value = "";
   switchSoundboardView("browse");
 });
