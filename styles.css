@@ -798,3 +798,56 @@ button.nav.active{background:#34353d}
 @media(min-width:1000px){.pref-layout-two #voiceView .channels{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(min-width:420px){.pref-sounds-three #voiceView .soundboard-list{grid-template-columns:repeat(3,minmax(0,1fr))}.pref-sounds-four #voiceView .soundboard-list{grid-template-columns:repeat(4,minmax(0,1fr))}}
 @media(prefers-reduced-motion:reduce){.pref-section,.pref-track,.pref-track:after{animation:none!important;transition:none!important}}
+
+/* Single-use join greeting: elapsed time survives DOM replacement. */
+.member-ident{flex:1;min-width:0}
+.member-name-line{position:relative;min-width:0;width:100%}
+.voice-greeting-active .member-name{opacity:0;animation:none!important}
+.voice-greeting-active .member-state-icons{display:none!important}
+.voice-greeting-active .member-join-greeting{inset:0 0 auto 0;width:100%;max-width:100%;animation:voice-join-once 2600ms ease both;animation-delay:var(--greeting-elapsed,0ms)}
+.voice-greeting-active .member-join-wave{animation-delay:var(--greeting-elapsed,0ms)}
+.voice-greeting-reveal{animation:voice-badge-reveal 180ms ease-out both}
+@keyframes voice-join-once{0%{opacity:0;transform:translateX(6px)}8%,89%{opacity:1;transform:translateX(0)}100%{opacity:0;transform:translateX(-4px)}}
+@keyframes voice-badge-reveal{from{opacity:0;transform:translateY(2px)}to{opacity:1;transform:translateY(0)}}
+.pref-no-motion .voice-greeting-active .member-name,.pref-no-greeting .voice-greeting-active .member-name{opacity:1}
+.pref-no-motion .voice-greeting-active .member-state-icons,.pref-no-greeting .voice-greeting-active .member-state-icons{display:inline-flex!important}
+.pref-no-status-icons .voice-greeting-active .member-state-icons{display:none!important}
+@media(prefers-reduced-motion:reduce){.voice-greeting-active .member-name{opacity:1}.voice-greeting-active .member-state-icons{display:inline-flex!important}.pref-no-status-icons .voice-greeting-active .member-state-icons{display:none!important}.voice-greeting-active .member-join-greeting{display:none!important}}
+/* Sidebar v3 — restrained workspace, clear navigation, compact status. */
+.sidebar{width:232px;min-width:232px;padding:24px 14px 16px;gap:26px;background:#151619;border-right:1px solid #2b2d33;overflow-y:auto;scrollbar-width:thin}
+.sidebar .brand{gap:10px;padding:0 7px;min-height:44px}
+.sidebar .brand-icon{width:38px;height:38px;border-radius:10px;background:#262936;border:1px solid #3c415a;box-shadow:none}
+.sidebar .brand-icon svg{color:#d8dcff;width:23px;height:23px}
+.sidebar .brand strong{font-size:18px;font-weight:720;letter-spacing:-.6px}
+.sidebar .brand small{font-size:11px;letter-spacing:0;font-weight:500;color:#999da9;margin-top:3px}
+.sidebar-caption{display:block;color:#9da1ad;font-size:11px;font-weight:650;margin:0 0 11px 6px}
+.sidebar-workspace{min-width:0;padding:13px 10px 12px;border:1px solid #32343b;background:#1a1b20;border-radius:11px}
+.sidebar-workspace .sidebar-caption{margin-left:0;margin-bottom:12px}
+.sidebar-server{display:flex;align-items:center;gap:9px;min-width:0}
+.sidebar-server-icon{width:34px;height:34px;flex-shrink:0;display:grid;place-items:center;background:#2c303c;color:#d9defa;border:1px solid #414656;border-radius:9px;font-size:12px;font-weight:700}
+.sidebar-server strong{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;font-weight:650}
+.sidebar-metrics{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:14px;padding-top:12px;border-top:1px solid #303239}
+.sidebar-metrics>div+div{border-left:1px solid #303239;padding-left:9px}
+.sidebar-metrics strong,.sidebar-metrics small{display:block}
+.sidebar-metrics strong{font-variant-numeric:tabular-nums;font-size:18px;line-height:1.2;font-weight:650}
+.sidebar-metrics small{margin-top:4px;color:#a1a5b1;font-size:10px;white-space:nowrap}
+.sidebar-navigation{display:grid;gap:5px}
+.sidebar-navigation .sidebar-caption{margin-bottom:5px}
+.sidebar-navigation button.nav{position:relative;min-height:45px;padding:10px 12px;gap:11px;color:#aeb1bd;font-size:13px;font-weight:600;transition:background .18s,color .18s;overflow:hidden}
+.sidebar-navigation button.nav svg{width:19px;height:19px}
+.sidebar-navigation button.nav.active{background:#272a35;color:#f0f1f7}
+.sidebar-navigation button.nav.active svg{color:#b4bdff}
+.sidebar-navigation button.nav:hover:not(.active){background:#22242a;color:#e4e6ed}
+.nav-marker{margin-left:auto;width:3px;height:18px;border-radius:2px;background:#a0abff;opacity:0;transform:scaleY(.4);transition:opacity .2s,transform .25s cubic-bezier(.2,.8,.2,1)}
+.nav.active .nav-marker{opacity:1;transform:scaleY(1)}
+.sidebar .side-bottom{margin-top:auto;display:grid;gap:12px}
+.sidebar-connection{display:flex;align-items:center;gap:12px;border-top:1px solid #303239;padding:15px 7px 0}
+.sidebar-connection strong,.sidebar-connection small{display:block}
+.sidebar-connection strong{font-size:12px;font-weight:650}
+.sidebar-connection small{font-size:11px;color:#a0a4af;margin-top:3px}
+.sidebar-connection.is-connected small{color:#8fd7b2}
+.sidebar .private-line{padding:0 7px;color:#9b9faa;gap:7px}
+.sidebar .private-line svg{width:13px;height:13px}
+@media(min-width:691px) and (max-width:1100px){.sidebar{width:205px;min-width:205px;padding-left:11px;padding-right:11px}}
+@media(max-width:690px){.sidebar{display:none}.mobile-view-tabs{padding:4px;gap:3px;background:#1a1c20;border-color:#34363f;border-radius:10px}.mobile-view-tabs button.nav{display:flex;align-items:center;justify-content:center;gap:6px;min-height:42px;font-size:11px;padding:8px 4px;white-space:nowrap;border-radius:7px;color:#a9adb9}.mobile-view-tabs button.nav svg{width:15px;height:15px}.mobile-view-tabs button.nav.active{color:#f0f1f6;background:#2b2e39}.mobile-view-tabs button.nav.active svg{color:#b4bdff}.mobile-view-tabs .nav-marker{display:none}}
+@media(max-width:360px){.mobile-view-tabs button.nav{gap:4px;font-size:10px}.mobile-view-tabs button.nav svg{width:13px;height:13px}}
