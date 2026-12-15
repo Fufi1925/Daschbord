@@ -21,6 +21,9 @@ const FAVORITES_KEY = "cloudtix.voice.sound-favorites.v1";
 function validSoundSource(id) {
   return id === "default" || /^[1-9]\d{16,19}$/.test(String(id));
 }
+function validSoundScope(id) {
+  return id === "all" || validSoundSource(id);
+}
 function validSoundSelection(id) {
   return id === "all" || validSoundSource(id);
 }
@@ -84,7 +87,9 @@ const state = {
     sources: [], sourcesLoaded: false, sourcesLoading: false, sourceError: "",
     sounds: [], loading: false, loaded: false, error: "", playing: false,
     channelId: "", botChannelId: null, sourceId: "", view: "favorites",
-    favorites: restoreFavorites(), requestVersion: 0, visibleLimit: 120,
+    favorites: restoreFavorites(), requestVersion: 0, visibleLimit: 160,
+    scannedSources: 0, totalSources: 0, unavailableSources: 0, visibleLimit: 160,
+    scannedSources: 0, totalSources: 0, unavailableSources: 0, visibleLimit: 120,
     sourceCache: new Map(), allProgress: null
   }
 };
