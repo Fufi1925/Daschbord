@@ -12,6 +12,7 @@ function boot(storage = {}) {
     if (!elements.has(id)) elements.set(id, {
       textContent: "", value: "", checked: false, disabled: false,
       classList: {toggle() {}, add() {}, remove() {}},
+      replaceChildren() {},
       addEventListener(event, callback) { handlers.set(id + ":" + event, callback); },
       focus() {}
     });
@@ -19,7 +20,7 @@ function boot(storage = {}) {
   }
   const store = {...storage};
   const context = createContext({
-    document: {getElementById: element, addEventListener() {}, hidden: false},
+    document: {getElementById: element, createElement(tag) {return {tagName:tag,className:"",textContent:"",append(){},replaceChildren(){},setAttribute(){},addEventListener(){}};}, createDocumentFragment(){return {append(){}};}, addEventListener() {}, hidden: false},
     localStorage: {
       getItem(key) { return store[key] ?? null; },
       setItem(key, value) { store[key] = value; }
