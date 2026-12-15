@@ -24,9 +24,6 @@ function validSoundSource(id) {
 function validSoundScope(id) {
   return id === "all" || validSoundSource(id);
 }
-function validSoundSelection(id) {
-  return id === "all" || validSoundSource(id);
-}
 function normalizeFavorite(sound) {
   if (!sound || typeof sound !== "object" ||
       !/^[1-9]\d{0,19}$/.test(String(sound.id || "")) ||
@@ -492,11 +489,6 @@ function updateSoundboardSources(sources) {
   }
   const select = $("soundboardSource");
   const fragment = document.createDocumentFragment();
-  if (available.length) {
-    const all = el("option", "", "Alle Server (" + Math.max(0, available.length - 1) + ")");
-    all.value = "all";
-    fragment.append(all);
-  }
   for (const source of available) {
     const option = el("option", "", source.name);
     option.value = String(source.id);
