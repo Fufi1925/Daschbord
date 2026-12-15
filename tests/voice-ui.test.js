@@ -13,6 +13,7 @@ function boot(storage = {}, mockFetch = async () => ({ok: true, json: async () =
       textContent: "", value: "", checked: false, disabled: false,
       classList: {toggle() {}, add() {}, remove() {}},
       replaceChildren() {},
+      setAttribute() {},
       showModal() { this.open = true; },
       close() { this.open = false; },
       scrollIntoView() { this.scrolled = true; },
@@ -170,4 +171,70 @@ test("create channel sends bounded payload using an app modal, not a browser pro
   const post=calls.find(c=>c.options.method==="POST");
   assert.ok(post);
   assert.deepEqual(JSON.parse(post.options.body),{action:"create_channel",name:"Neuer Talk",user_limit:5});
+});
+
+
+test("saved favorites from different guilds persist independently and start in favorites mode", async () => {
+  const HOME = "1478393424032960686", REMOTE = "1530378233579704370", TALK = "1333333333333333333";
+  const posts = [];
+  const res = x => ({ok:true,async json(){return x;}});
+  const fetcher = async (path,options={}) => {
+    if (path === "/api/auth") return res({authenticated:false,configured:true});
+    if (path === "/api/voice" && options.method === "POST") {
+      posts.push(JSON.parse(options.body));
+      return res({ok:true,bot_channel_id:TALK});
+    }
+    throw Error("Unexpected "+path);
+  };
+  const {context,store} = boot({},fetcher);
+  await new Promise(resolve=>setImmediate(resolve));
+  runInContext('state.loggedIn=true;state.guild={id:"'+HOME+'",name:"Heimat"};' +
+    'state.channels=[{id:"'+TALK+'",name:"Talk",members:[]}];' +
+    'state.soundboard.channelId="'+TALK+'";' +
+    'state.soundboard.sources=[{id:"'+HOME+'",name:"Heimat"},{id:"'+REMOTE+'",name:"Andere"}];', context);
+  assert.equal(runInContext("state.soundboard.view",context),"favorites");
+  runInContext('toggleSoundFavorite({id:"555555555555555555",name:"Ping",emoji_name:"🔔"},"'+HOME+'");',context);
+  runInContext('toggleSoundFavorite({id:"555555555555555555",name:"Ping",emoji_name:"🎵"},"'+REMOTE+'");',context);
+  const saved = JSON.parse(store["cloudtix.voice.sound-favorites.v1"]);
+  assert.equal(saved.length,2);
+  assert.equal(saved[1].source_name,"Andere");
+  assert.equal(saved[1].source_guild_id,REMOTE);
+  await runInContext('playSound(state.soundboard.favorites[1])',context);
+  assert.equal(posts.length,1);
+  assert.equal(posts[0].source_guild_id,REMOTE);
+  assert.equal(posts[0].channel_id,TALK);
+  runInContext('toggleSoundFavorite({id:"555555555555555555",name:"Ping"},"'+HOME+'");',context);
+  assert.equal(JSON.parse(store["cloudtix.voice.sound-favorites.v1"]).length,1);
+  const restored = boot(store);
+  assert.equal(runInContext("state.soundboard.view",restored.context),"favorites");
+  assert.equal(runInContext("state.soundboard.favorites.length",restored.context),1);
+  assert.equal(runInContext("state.soundboard.favorites[0].source_guild_id",restored.context),REMOTE);
+});
+
+test("server selection loads independently and sound API failures preserve the source selector", async () => {
+  const HOME = "1478393424032960686", REMOTE = "1530378233579704370";
+  const calls = [];
+  const respond = (status, data) => ({ok:status<300,status,async json(){return data;}});
+  const {context,handlers} = boot({}, async path => {
+    calls.push(path);
+    if (path==="/api/auth") return respond(200,{authenticated:false,configured:true});
+    if (path==="/api/voice?view=sources") return respond(200,{
+      sources:[{id:HOME,name:"Heimat"},{id:REMOTE,name:"Andere"},{id:"default",name:"Discord"}]
+    });
+    if (path.includes("view=sounds")) return respond(401,{error:"Invalid or expired internal assertion"});
+    throw Error("Unexpected "+path);
+  });
+  await new Promise(resolve=>setImmediate(resolve));
+  runInContext('state.loggedIn=true;state.guild={id:"'+HOME+'",name:"Heimat"};',context);
+  await runInContext("loadSoundboardSources()",context);
+  assert.equal(runInContext("state.soundboard.sources.length",context),3);
+  assert.equal(runInContext("state.soundboard.view",context),"favorites");
+  runInContext('state.soundboard.sourceId="'+REMOTE+'";switchSoundboardView("browse")',context);
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.ok(calls.some(path=>path.includes("source="+REMOTE)));
+  assert.equal(runInContext("state.soundboard.sources.length",context),3);
+  assert.equal(runInContext("state.soundboard.view",context),"browse");
+  assert.match(runInContext("state.soundboard.error",context),/Invalid or expired/);
+  handlers.get("soundboardFavoritesTab:click")();
+  assert.equal(runInContext("state.soundboard.view",context),"favorites");
 });
