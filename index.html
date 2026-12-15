@@ -6,8 +6,8 @@
   <meta name="theme-color" content="#111214">
   <meta name="description" content="CloudTIX Voice Control – privates Sprachkanal-Dashboard">
   <title>CloudTIX · Voice Control</title>
-  <link rel="stylesheet" href="/styles.css?v=voice-favorites-6">
-  <script src="/app.js?v=voice-favorites-6" defer></script>
+  <link rel="stylesheet" href="/styles.css?v=voice-all-sources-7">
+  <script src="/app.js?v=voice-all-sources-7" defer></script>
 </head>
 <body>
 <div class="layout">
@@ -93,9 +93,12 @@
             <button type="button" id="soundboardBrowseTab" aria-pressed="false">Alle Sounds</button>
           </div>
           <div class="soundboard-controls">
-            <label for="soundboardSource">Sound-Server
-              <select id="soundboardSource"><option value="">Server laden …</option></select>
-            </label>
+            <div class="soundboard-source-picker">
+              <label for="soundboardSource">Sound-Server
+                <select id="soundboardSource"><option value="">Server laden …</option></select>
+              </label>
+              <button type="button" id="soundboardAllServers" class="soundboard-all-btn" title="Sounds von allen erreichbaren Bot-Servern laden">Alle Server</button>
+            </div>
             <label for="soundboardChannel">Abspielen in
               <select id="soundboardChannel"><option value="">Talk wählen</option></select>
             </label>
@@ -105,6 +108,7 @@
           </div>
           <p id="soundboardStatus" class="soundboard-status" role="status" aria-live="polite"></p>
           <div class="soundboard-list" id="soundboardSounds" aria-label="Soundboard-Sounds"></div>
+          <button type="button" class="soundboard-more" id="soundboardMore" hidden>Mehr anzeigen</button>
         </section>
       </div>
       </div>
