@@ -6,8 +6,8 @@
   <meta name="theme-color" content="#111214">
   <meta name="description" content="CloudTIX Voice Control – privates Sprachkanal-Dashboard">
   <title>CloudTIX · Voice Control</title>
-  <link rel="stylesheet" href="/styles.css?v=voice-settings-13-ui16">
-  <script src="/app.js?v=voice-settings-13-ui16" defer></script>
+  <link rel="stylesheet" href="/styles.css?v=voice-settings-13-ui17">
+  <script src="/app.js?v=voice-settings-13-ui17" defer></script>
 </head>
 <body>
 <div class="layout">
@@ -98,42 +98,28 @@
         </section>
       </div>
       </div>
-      <section id="insightsView" class="insights-view" hidden aria-labelledby="insightsHeading">
-        <div class="heading-row">
-          <div><div class="eyebrow"><span class="eyebrow-dot"></span> CLOUDTIX · LIVE OVERVIEW</div><h1 id="insightsHeading">Server-Übersicht<span class="heading-dot">.</span></h1>
-          <p>Sprachkanäle, Status, aktuelle Auslastung und beobachtete Talkzeiten auf einen Blick.</p></div>
-          <span class="insights-live"><span class="status-dot" id="insightDot"></span> Live-Aktualisierung</span>
-        </div>
-        <div class="overview-hero">
-          <div class="overview-hero-copy"><span class="overview-kicker"><span class="status-dot" id="overviewDot"></span> LIVE AUF DEINEM SERVER</span><h2 id="overviewGuild">CloudTIX Voice</h2><p id="overviewSummary">Wird mit Discord synchronisiert …</p></div>
-          <div class="overview-hero-side"><strong id="overviewOccupancy">—</strong><small>Sprachkanäle belegt</small><span id="overviewSync">Noch keine Synchronisierung</span></div>
-        </div>
-        <div class="insight-kpis">
-          <article class="insight-kpi"><small>MITGLIEDER IM TALK</small><strong id="insightPeople">—</strong><span>Aktuell verbunden</span></article>
-          <article class="insight-kpi"><small>AKTIVE TALKRÄUME</small><strong id="insightActive">—</strong><span id="insightEmpty">— leer</span></article>
-          <article class="insight-kpi"><small>SERVER-MUTE</small><strong id="insightMuted">—</strong><span>Serverseitig stumm</span></article>
-          <article class="insight-kpi"><small>SERVER-DEAFEN</small><strong id="insightDeafened">—</strong><span>Serverseitig taub</span></article>
-        </div>
-        <div class="insight-kpis secondary">
-          <article class="insight-kpi"><small>LÄNGSTER AKTUELLER TALK</small><strong class="metric-duration" id="insightLongest">—</strong><span>Seit Erfassung</span></article>
-          <article class="insight-kpi"><small>GESAMTE LAUFENDE ZEIT</small><strong class="metric-duration" id="insightCumulative">—</strong><span>Aufsummierte Mitgliederzeiten</span></article>
-          <article class="insight-kpi"><small>SELBST STUMM</small><strong id="insightSelfMute">—</strong><span>Mikrofon selbst deaktiviert</span></article>
-          <article class="insight-kpi"><small>SELBST TAUB</small><strong id="insightSelfDeaf">—</strong><span>Kopfhörer selbst deaktiviert</span></article>
-        </div>
-        <div class="insights-grid">
-          <section class="insight-panel"><div class="insight-heading"><h2>Auslastung nach Kanal</h2><span>Live · Mitglieder pro Talk</span></div><div id="insightChannels" class="insight-list"></div></section>
-          <section class="insight-panel"><div class="insight-heading"><h2>Talks, die gerade laufen</h2><span>Rangliste seit Erfassung</span></div><div id="insightRanking" class="insight-list"></div></section>
-          <section class="insight-panel"><div class="insight-heading"><h2>Audio-Status</h2><span>Aktuelle Verteilung</span></div><div id="insightStatuses" class="insight-list"></div></section>
-          <section class="insight-panel"><div class="insight-heading"><h2>Server-Übersicht</h2><span>Informationen</span></div><dl class="insight-details">
-            <div><dt>Server</dt><dd id="insightGuild">—</dd></div>
-            <div><dt>Server-ID</dt><dd id="insightGuildId">—</dd></div>
-            <div><dt>Gesamte Sprachkanäle</dt><dd id="insightTotalChannels">—</dd></div>
-            <div><dt>Letzte Synchronisierung</dt><dd id="insightUpdated">—</dd></div>
-            <div><dt>Erfassung</dt><dd id="insightBasis">—</dd></div>
-          </dl></section>
-        </div>
-        <p class="insight-disclaimer">Die Talkzeiten sind Beobachtungszeiten, keine garantiert exakten Discord-Beitrittszeiten. Je nach Bot-Konfiguration stammen sie von Voice-Stats, aus der Bot-Live-Erfassung oder aus der aktuellen Dashboard-Ansicht. Nach einem Neustart kann die Beobachtung neu beginnen. Keine erfundenen Tages- oder Monatsstatistiken.</p>
-      </section>
+      <section id="insightsView" class="insights-view analytics-view" hidden aria-labelledby="insightsHeading">
+<header class="analytics-heading"><div><h1 id="insightsHeading">Übersicht</h1><p><strong id="overviewGuild">CloudTIX Voice</strong><span> / </span><span id="overviewSummary">Noch keine Daten</span></p></div><div class="analytics-live"><span class="status-dot" id="insightDot"></span><span id="overviewSync">Noch keine Synchronisierung</span></div></header>
+<div class="analytics-kpis">
+ <article><span>Mitglieder im Talk</span><strong id="insightPeople">—</strong><small>Ohne Bots</small></article>
+ <article><span>Belegte Kanäle</span><strong id="insightActive">—</strong><small id="insightEmpty">— Kanäle insgesamt</small></article>
+ <article><span>Längster laufender Talk</span><strong id="insightLongest" class="analytics-time">—</strong><small>Beobachtete Dauer</small></article>
+ <article><span>Summierte laufende Talkzeit</span><strong id="insightCumulative" class="analytics-time">—</strong><small>Nur aktuell verbundene Nutzer</small></article>
+</div>
+<section class="analytics-panel analytics-history">
+ <header class="analytics-panel-head"><div><h2>Aktivitätsverlauf</h2><p id="analyticsCoverage">Verlauf beginnt mit dem ersten Abruf.</p></div><div class="analytics-controls"><label><span>Messwert</span><select id="analyticsMetric"><option value="people">Mitglieder</option><option value="channels">Belegte Kanäle</option></select></label><label><span>Zeitraum</span><select id="analyticsRange"><option value="1h">1 Stunde</option><option value="24h">24 Stunden</option><option value="7d">7 Tage</option></select></label></div></header>
+ <div class="analytics-history-summary"><div><span>Höchstwert</span><strong id="analyticsPeak">—</strong></div><div><span>Ø Messwert</span><strong id="analyticsAverage">—</strong></div><div><span>Messpunkte</span><strong id="analyticsSamples">0</strong></div></div>
+ <div id="analyticsChartEmpty" class="analytics-chart-empty">Noch keine Messungen vorhanden.<small>Die erste Messung erscheint nach erfolgreicher Synchronisierung.</small></div>
+ <div id="analyticsChart" class="analytics-chart" hidden></div>
+ <div id="analyticsScrub" class="analytics-scrub" hidden><label for="analyticsPointRange" id="analyticsPoint">—</label><input id="analyticsPointRange" type="range" min="0" max="0" value="0" aria-label="Messpunkt auswählen"></div>
+ <footer class="analytics-history-footer"><span id="analyticsStorage">Lokal gespeichert</span><span>Messlücken werden nicht aufgefüllt.</span></footer>
+</section>
+<div class="analytics-grid">
+ <section class="analytics-panel"><header class="analytics-panel-head"><div><h2>Kanalauslastung</h2><p>Belegte Sprachkanäle · bis zu 10</p></div><span class="analytics-occupancy" id="overviewOccupancy">—</span></header><div id="insightChannels" class="analytics-bars"></div></section>
+ <section class="analytics-panel"><header class="analytics-panel-head"><div><h2>Audio-Status</h2><p>Aktuelle Verteilung ohne Doppelzählung</p></div></header><div class="analytics-status-layout"><div id="analyticsDonut" class="analytics-donut"></div><div id="insightStatuses" class="analytics-legend"></div></div><div class="analytics-status-details"><div><span>Server-Mute</span><strong id="insightMuted">—</strong></div><div><span>Server-Deafen</span><strong id="insightDeafened">—</strong></div><div><span>Selbst stumm</span><strong id="insightSelfMute">—</strong></div><div><span>Selbst taub</span><strong id="insightSelfDeaf">—</strong></div></div></section>
+ <section class="analytics-panel analytics-ranking"><header class="analytics-panel-head"><div><h2>Längste laufende Verbindungen</h2><p>Aktuelle Talkzeiten nach beobachtetem Beginn</p></div></header><div class="analytics-table-head"><span>Mitglied / Kanal</span><span>Dauer</span></div><div id="insightRanking" class="analytics-ranks"></div></section>
+ <section class="analytics-panel"><header class="analytics-panel-head"><div><h2>Datengrundlage</h2><p>Verbindung und Verlaufsspeicher</p></div><span class="status-dot" id="overviewDot"></span></header><dl class="insight-details"><div><dt>Server</dt><dd id="insightGuild">—</dd></div><div><dt>Server-ID</dt><dd id="insightGuildId">—</dd></div><div><dt>Sprachkanäle</dt><dd id="insightTotalChannels">—</dd></div><div><dt>Letzter Abruf</dt><dd id="insightUpdated">—</dd></div><div><dt>Talkzeiten</dt><dd id="insightBasis">—</dd></div></dl><p class="analytics-storage-note">Der Verlauf speichert nur aggregierte Zahlen, keine Namen oder einzelnen Mitgliedsprofile. Er wird in diesem Browser während erfolgreicher Abrufe erfasst und maximal sieben Tage behalten. Geschlossene Tabs und fehlgeschlagene Abrufe erzeugen keine Messwerte.</p><button id="analyticsClear" type="button" class="analytics-clear">Lokalen Verlauf löschen</button></section>
+</div></section>
       <section id="settingsView" class="settings-view settings-center" hidden aria-labelledby="settingsHeading">
   <header class="pref-heading"><div><h1 id="settingsHeading">Einstellungen</h1><p>Dein Dashboard. Deine Ansicht.</p></div><div class="pref-local"><span class="pref-local-dot"></span> Auf diesem Gerät gespeichert</div></header>
   <div class="pref-search-wrap"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4" stroke-linecap="round"/></svg><input id="settingsSearch" type="search" aria-label="Einstellungen durchsuchen" placeholder="Einstellungen suchen" autocomplete="off"><span id="settingsMatchCount" role="status">38 Einstellungen</span></div>
