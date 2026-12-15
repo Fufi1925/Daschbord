@@ -80,6 +80,7 @@ const state = {
   pending: new Set(), drag: null, toastTimer: null, activeTab: "voice",
   voiceSeen: false, voiceEntering: new Set(), voiceLeaving: new Set(),
   voiceJoining: new Set(), voiceMoving: new Set(),
+  voiceStatusMotion: new Map(), channelSettingsId: null, channelSettingsBusy: false,
   observed: new Map(), prefs: restorePreferences(), lastRefreshAt: 0, lastUpdated: null,
   moveMember: null, disconnectMember: null, creatingChannel: false,
   soundboard: {
@@ -746,6 +747,81 @@ async function playSound(sound, tile = null) {
   }
 }
 
+function currentChannelSettings() {
+  return state.channels.find(channel => String(channel.id) === state.channelSettingsId);
+}
+function syncChannelLimit() {
+  const unlimited = $("channelUnlimited").getAttribute("aria-pressed") === "true";
+  $("channelLimitRange").disabled = unlimited;
+  const number = Number($("channelLimitRange").value);
+  text("channelLimitPreview", unlimited ? "Unbegrenzt" : number + " Personen");
+  $("channelLimitRange").style.setProperty("--range-progress",
+    (100 * (number - 1) / 98) + "%");
+}
+function openChannelSettings(channel) {
+  state.channelSettingsId = String(channel.id);
+  text("channelSettingsTitle", channel.name);
+  text("channelCurrentLimit", channel.user_limit
+    ? "Aktuell: " + channel.user_limit + " Personen" : "Aktuell: unbegrenzt");
+  const limit = Number(channel.user_limit) || 0;
+  $("channelLimitRange").value = String(limit > 0 ? limit : 25);
+  $("channelUnlimited").setAttribute("aria-pressed", String(limit === 0));
+  $("channelStatusInput").value = String(channel.status || "");
+  text("channelCurrentStatus", channel.status_known
+    ? (channel.status || "Kein Status gesetzt")
+    : "Status wird von Discord geladen …");
+  text("channelSettingsError", "");
+  syncChannelLimit();
+  $("channelSettingsDialog").showModal();
+}
+async function saveChannelSettings(action) {
+  if (state.channelSettingsBusy) return;
+  const channel = currentChannelSettings();
+  if (!channel) return;
+  const data = {action, channel_id: String(channel.id)};
+  if (action === "set_limit") {
+    data.user_limit = $("channelUnlimited").getAttribute("aria-pressed") === "true"
+      ? 0 : Number($("channelLimitRange").value);
+  } else if (action === "set_status") {
+    data.status = $("channelStatusInput").value.trim();
+    if (!data.status || Array.from(data.status).length > 500) {
+      text("channelSettingsError", "Der Status muss 1 bis 500 Zeichen haben.");
+      return;
+    }
+  }
+  state.channelSettingsBusy = true;
+  for (const id of ["channelLimitSave", "channelStatusSave", "channelStatusClear"]) {
+    $(id).disabled = true;
+  }
+  text("channelSettingsError", "");
+  try {
+    const result = await request("/api/voice", {
+      method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify(data)
+    });
+    if (action === "set_limit") {
+      channel.user_limit = result.user_limit;
+      text("channelCurrentLimit", result.user_limit
+        ? "Aktuell: " + result.user_limit + " Personen" : "Aktuell: unbegrenzt");
+    } else {
+      channel.status = result.status || "";
+      channel.status_known = true;
+      $("channelStatusInput").value = channel.status;
+      text("channelCurrentStatus", channel.status || "Kein Status gesetzt");
+    }
+    render();
+    toast(action === "set_limit" ? "Nutzerlimit aktualisiert." :
+      action === "clear_status" ? "Kanalstatus gelöscht." : "Kanalstatus gespeichert.", "success");
+  } catch (error) {
+    text("channelSettingsError", error.message);
+  } finally {
+    state.channelSettingsBusy = false;
+    for (const id of ["channelLimitSave", "channelStatusSave", "channelStatusClear"]) {
+      $(id).disabled = false;
+    }
+  }
+}
+
 function confirmDisconnect(member) {
   state.disconnectMember = String(member.id);
   text("disconnectMemberLabel", member.name);
@@ -775,6 +851,25 @@ function memberVoiceStatuses(member) {
     statuses.push({icon: "headphonesOff", label: labels.join(" · "), server: serverDeaf});
   }
   return statuses;
+}
+
+function voiceStatusChanges(previous, next, hasBaseline) {
+  const updates = new Map();
+  if (!hasBaseline) return updates;
+  const prior = new Map();
+  for (const channel of previous) for (const member of channel.members || []) {
+    prior.set(String(channel.id) + ":" + String(member.id), member);
+  }
+  const keys = ["self_muted", "self_deafened", "server_muted", "server_deafened"];
+  for (const channel of next) for (const member of channel.members || []) {
+    const key = String(channel.id) + ":" + String(member.id);
+    const before = prior.get(key);
+    if (!before) continue;
+    if (keys.some(field => (before[field] === true) !== (member[field] === true))) {
+      updates.set(key, {before: {...before}});
+    }
+  }
+  return updates;
 }
 
 function memberStatusIcons(member) {
@@ -870,7 +965,23 @@ function memberRow(member, channel) {
     nameLine.append(greeting);
   }
   const statusIcons = memberStatusIcons(member);
-  if (statusIcons) nameLine.append(statusIcons);
+  const motion = state.voiceStatusMotion.get(voiceKey);
+  if (statusIcons || motion) {
+    const slot = el("span", "member-status-slot");
+    if (statusIcons) {
+      if (motion) statusIcons.classList.add("voice-state-in");
+      slot.append(statusIcons);
+    }
+    if (motion) {
+      const oldIcons = memberStatusIcons(motion.before);
+      if (oldIcons) {
+        oldIcons.classList.add("voice-state-out");
+        oldIcons.setAttribute("aria-hidden", "true");
+        slot.append(oldIcons);
+      }
+    }
+    if (slot.childElementCount) nameLine.append(slot);
+  }
   names.append(nameLine, sub);
   handle.append(names);
   handle.addEventListener("pointerdown", event => beginDrag(event, handle, member, channel));
@@ -977,7 +1088,19 @@ function render() {
       since.title = "Älteste aktuell beobachtete Verbindung in diesem Kanal";
       info.append(since);
     }
-    head.append(ident, amount);
+    const tools = el("div", "channel-head-tools");
+    const menu = el("button", "channel-more", "⋯");
+    menu.type = "button";
+    menu.title = "Kanal-Einstellungen";
+    menu.setAttribute("aria-label", "Einstellungen für " + channel.name);
+    menu.addEventListener("click", () => openChannelSettings(channel));
+    tools.append(amount, menu);
+    const statusValue = channel.status_known ? String(channel.status || "") : "";
+    const status = el("span", "channel-status-display" + (statusValue ? " has-status" : ""),
+      statusValue || (channel.status_known ? "Kein Status" : "Status wird geladen …"));
+    status.title = statusValue || "Voice-Kanalstatus";
+    info.append(status);
+    head.append(ident, tools);
     card.append(head);
     const members = el("div", "member-list");
     if (!channel.members.length) members.append(el("div", "empty-channel", "Hier ist gerade niemand im Talk."));
@@ -1022,6 +1145,7 @@ function render() {
   state.voiceLeaving.clear();
   state.voiceJoining.clear();
   state.voiceMoving.clear();
+  state.voiceStatusMotion.clear();
   updateSoundboardChannels();
   renderInsights();
 }
@@ -1041,7 +1165,13 @@ async function runAction(action, memberId, channelId = null) {
   const member = state.channels.flatMap(c => c.members).find(m => String(m.id) === id);
   const oldValue = toggle && member ? member[toggle[0]] : undefined;
   state.pending.add(id);
-  if (toggle) updateMember(id, toggle[0], toggle[1]); // Immediate red/white feedback.
+  if (toggle && member) {
+    const channel = state.channels.find(c => c.members.includes(member));
+    if (channel && oldValue !== toggle[1]) {
+      state.voiceStatusMotion.set(String(channel.id) + ":" + id, {before: {...member}});
+    }
+    updateMember(id, toggle[0], toggle[1]); // Immediate red/white feedback.
+  }
   render();
   try {
     await request("/api/voice", {
@@ -1061,7 +1191,12 @@ async function runAction(action, memberId, channelId = null) {
       undeafen: "success", disconnect: "danger", move: "info"}[action] || "success";
     toast(label || "Aktion ausgeführt.", tone);
   } catch (error) {
-    if (toggle) updateMember(id, toggle[0], oldValue);
+    if (toggle) {
+      const current = state.channels.flatMap(c => c.members).find(m => String(m.id) === id);
+      const channel = state.channels.find(c => c.members.includes(current));
+      if (current && channel) state.voiceStatusMotion.set(String(channel.id) + ":" + id, {before: {...current}});
+      updateMember(id, toggle[0], oldValue);
+    }
     toast(error.message, true);
   } finally {
     state.pending.delete(id);
@@ -1160,6 +1295,7 @@ async function refresh() {
     if (state.drag || state.pending.size) return; // A drag has started since fetch began.
     const nextChannels = result.channels.filter(c => c && Array.isArray(c.members));
     const changes = voiceMembershipChanges(state.channels, nextChannels, state.voiceSeen);
+    state.voiceStatusMotion = voiceStatusChanges(state.channels, nextChannels, state.voiceSeen);
     state.voiceSeen = true;
     state.voiceEntering = changes.entering;
     state.voiceLeaving = changes.leaving;
@@ -1253,6 +1389,25 @@ $("soundboardSearch").addEventListener("input", () => {
   state.soundboard.visibleLimit = 160;
   renderSoundboard();
 });
+$("channelSettingsClose").addEventListener("click", () => {
+  $("channelSettingsDialog").close();
+});
+$("channelSettingsDialog").addEventListener("close", () => {
+  state.channelSettingsId = null;
+});
+$("channelUnlimited").addEventListener("click", () => {
+  const button = $("channelUnlimited");
+  button.setAttribute("aria-pressed", String(button.getAttribute("aria-pressed") !== "true"));
+  syncChannelLimit();
+});
+$("channelLimitRange").addEventListener("input", () => {
+  $("channelUnlimited").setAttribute("aria-pressed", "false");
+  syncChannelLimit();
+});
+$("channelLimitSave").addEventListener("click", () => void saveChannelSettings("set_limit"));
+$("channelStatusSave").addEventListener("click", () => void saveChannelSettings("set_status"));
+$("channelStatusClear").addEventListener("click", () => void saveChannelSettings("clear_status"));
+
 $("createChannelOpen").addEventListener("click", () => {
   $("createChannelName").value = "";
   $("createChannelLimit").value = "0";
