@@ -101,3 +101,22 @@ test("reject non-HTTPS, credentials, paths and query strings in API origin",()=>
     withEnv({...credentials,CLOUDTIX_API_ORIGIN:origin},()=>assert.throws(()=>apiOrigin()));
   }
 });
+
+
+test("soundboard GET assertions sign exactly the query string accepted by TrustedActorMiddleware", () => {
+  withEnv(credentials, () => {
+    const path = "/api/v1/personal-voice/" + credentials.VOICE_GUILD_ID + "/sounds";
+    const query = "source_guild_id=1530378233579704370&refresh=true";
+    const [payload,mac] = assertion("GET",path,"",query).split(".");
+    const claim = JSON.parse(Buffer.from(payload,"base64url").toString("utf8"));
+    assert.equal(claim.query,query);
+    assert.equal(claim.path,path);
+    assert.equal(claim.method,"GET");
+    assert.equal(mac,createHmac("sha256",credentials.CLOUDTIX_ACTOR_SECRET)
+      .update("cloudtix:actor:v1."+payload).digest("base64url"));
+    const bare = assertion("GET",path);
+    const bareClaim = JSON.parse(Buffer.from(bare.split(".")[0],"base64url").toString("utf8"));
+    assert.equal(bareClaim.query,"");
+    assert.notEqual(bareClaim.query,claim.query);
+  });
+});
