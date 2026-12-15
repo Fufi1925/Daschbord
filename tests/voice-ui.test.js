@@ -227,12 +227,14 @@ test("server selection loads independently and sound API failures preserve the s
   await new Promise(resolve=>setImmediate(resolve));
   runInContext('state.loggedIn=true;state.guild={id:"'+HOME+'",name:"Heimat"};',context);
   await runInContext("loadSoundboardSources()",context);
-  assert.equal(runInContext("state.soundboard.sources.length",context),3);
+  assert.equal(runInContext("state.soundboard.sources.length",context),4);
+  assert.equal(runInContext('state.soundboard.sources[0].id',context),"all");
   assert.equal(runInContext("state.soundboard.view",context),"favorites");
   runInContext('state.soundboard.sourceId="'+REMOTE+'";switchSoundboardView("browse")',context);
   await new Promise(resolve=>setImmediate(resolve));
   assert.ok(calls.some(path=>path.includes("source="+REMOTE)));
-  assert.equal(runInContext("state.soundboard.sources.length",context),3);
+  assert.equal(runInContext("state.soundboard.sources.length",context),4);
+  assert.equal(runInContext('state.soundboard.sources[0].id',context),"all");
   assert.equal(runInContext("state.soundboard.view",context),"browse");
   assert.match(runInContext("state.soundboard.error",context),/Invalid or expired/);
   handlers.get("soundboardFavoritesTab:click")();
