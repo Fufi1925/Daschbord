@@ -78,6 +78,7 @@ function restorePreferences() {
 const state = {
   channels: [], guild: null, loggedIn: false, refreshing: false, voiceError: "",
   pending: new Set(), drag: null, toastTimer: null, activeTab: "voice",
+  voiceSeen: false, voiceEntering: new Set(), voiceLeaving: new Set(),
   observed: new Map(), prefs: restorePreferences(), lastRefreshAt: 0, lastUpdated: null,
   moveMember: null, disconnectMember: null, creatingChannel: false,
   soundboard: {
@@ -150,13 +151,19 @@ function loading() {
   text("bridgeLabel", "Lade Sprachkanäle …");
   notice("Sprachkanäle werden von CloudTIX geladen …");
 }
-function toast(message, error = false) {
+function toast(message, variant = "info") {
   const node = $("toast");
+  const kind = variant === true ? "error" : ["info", "success", "warning", "danger", "error"].includes(variant) ? variant : "info";
   node.textContent = message;
-  node.classList.toggle("error", Boolean(error));
+  for (const name of ["info", "success", "warning", "danger", "error"]) {
+    node.classList.toggle(name, name === kind);
+  }
+  node.classList.remove("visible");
+  // Replay the slide-in animation for another action before the previous toast expires.
+  void node.offsetWidth;
   node.classList.add("visible");
   clearTimeout(state.toastTimer);
-  state.toastTimer = setTimeout(() => node.classList.remove("visible"), 3300);
+  state.toastTimer = setTimeout(() => node.classList.remove("visible"), 3500);
 }
 function loginScreen(show) {
   $("authScreen").classList.toggle("hidden", !show);
@@ -775,10 +782,43 @@ function memberStatusIcons(member) {
   return group;
 }
 
+
+/** Discord voice-list changes, independent of changes to the display filters. */
+function voiceMemberKeys(channels) {
+  const keys = new Set();
+  for (const channel of channels) {
+    for (const member of channel.members || []) {
+      keys.add(String(channel.id) + ":" + String(member.id));
+    }
+  }
+  return keys;
+}
+function voiceMembershipChanges(previous, next, hasBaseline) {
+  const entering = new Set(), leaving = new Set();
+  if (!hasBaseline) return {entering, leaving};
+  const oldKeys = voiceMemberKeys(previous), newKeys = voiceMemberKeys(next);
+  for (const key of newKeys) if (!oldKeys.has(key)) entering.add(key);
+  for (const key of oldKeys) if (!newKeys.has(key)) leaving.add(key);
+  return {entering, leaving};
+}
+/** Remove event handlers from visual exit copies by cloning nodes, not by keeping live buttons. */
+function motionGhost(node, className) {
+  const ghost = node.cloneNode(true);
+  ghost.classList.add(className);
+  ghost.classList.remove("voice-member-enter");
+  ghost.setAttribute("aria-hidden", "true");
+  for (const button of ghost.querySelectorAll("button")) {
+    button.disabled = true;
+    button.tabIndex = -1;
+  }
+  return ghost;
+}
+
 function memberRow(member, channel) {
   const row = el("div", "member-row" + (member.bot ? " is-bot" : "") +
-    (state.pending.has(String(member.id)) ? " is-pending" : ""));
+    (state.voiceEntering.has(String(channel.id) + ":" + String(member.id)) ? " voice-member-enter" : ""));
   row.dataset.memberId = String(member.id);
+  if (state.pending.has(String(member.id))) row.setAttribute("aria-busy", "true");
   const handle = el("button", "member-drag");
   handle.type = "button";
   handle.title = "Gedrückt halten und in einen anderen Sprachkanal ziehen";
@@ -817,7 +857,9 @@ function memberRow(member, channel) {
   row.append(handle);
 
   const actions = el("div", "member-actions");
-  const disabled = member.bot || state.pending.has(String(member.id));
+  // Keep action controls visually active during optimistic API updates.
+  // A second request for the same member is blocked inside runAction(). 
+  const disabled = member.bot;
   const muted = member.server_muted === true;
   const deafened = member.server_deafened === true;
   actions.append(
@@ -841,6 +883,23 @@ function memberRow(member, channel) {
 function render() {
   const root = $("channels");
   const fragment = document.createDocumentFragment();
+  const oldCards = typeof root.querySelectorAll === "function"
+    ? Array.from(root.querySelectorAll(".channel[data-channel-id]")) : [];
+  const departing = [];
+  if (state.voiceLeaving.size) {
+    for (const card of oldCards) {
+      const channelId = card.dataset.channelId;
+      const rows = Array.from(card.querySelectorAll(".member-row[data-member-id]"));
+      for (let i = 0; i < rows.length; i++) {
+        const row = rows[i];
+        if (!state.voiceLeaving.has(channelId + ":" + row.dataset.memberId)) continue;
+        const ghost = motionGhost(row, "voice-member-leave");
+        ghost.style.setProperty("--voice-row-height", Math.ceil(row.getBoundingClientRect().height || 64) + "px");
+        departing.push({channelId, position: i, ghost});
+      }
+    }
+  }
+  const lists = new Map();
   text("channelsTotal", state.channels.length);
   text("channelBadge", state.channels.length);
   text("membersTotal", state.channels.reduce((sum, channel) => sum + channel.members.length, 0));
@@ -885,6 +944,7 @@ function render() {
     if (!channel.members.length) members.append(el("div", "empty-channel", "Hier ist gerade niemand im Talk."));
     for (const member of channel.members) if (state.prefs.showBots || !member.bot) members.append(memberRow(member, channel));
     card.append(members);
+    lists.set(String(channel.id), members);
     fragment.append(card);
   }
   if (!visibleChannels.length) {
@@ -895,6 +955,16 @@ function render() {
     fragment.append(empty);
   }
   root.replaceChildren(fragment);
+  for (const {channelId, position, ghost} of departing) {
+    const list = lists.get(channelId);
+    if (!list) continue;
+    list.insertBefore(ghost, list.children[position] || null);
+    ghost.addEventListener("animationend", () => ghost.remove(), {once: true});
+    setTimeout(() => ghost.remove(), 450);
+  }
+  // Only real voice updates animate: an unrelated click or refresh must not replay enter motion.
+  state.voiceEntering.clear();
+  state.voiceLeaving.clear();
   updateSoundboardChannels();
   renderInsights();
 }
@@ -930,7 +1000,9 @@ async function runAction(action, memberId, channelId = null) {
       disconnect: "Mitglied aus dem Talk getrennt.",
       move: "Mitglied verschoben."
     }[action];
-    toast(label || "Aktion ausgeführt.");
+    const tone = {mute: "warning", unmute: "success", deafen: "warning",
+      undeafen: "success", disconnect: "danger", move: "info"}[action] || "success";
+    toast(label || "Aktion ausgeführt.", tone);
   } catch (error) {
     if (toggle) updateMember(id, toggle[0], oldValue);
     toast(error.message, true);
@@ -1029,7 +1101,12 @@ async function refresh() {
     const result = await request("/api/voice");
     if (!Array.isArray(result.channels)) throw new Error("Bot-Antwort ohne Sprachkanäle.");
     if (state.drag || state.pending.size) return; // A drag has started since fetch began.
-    state.channels = result.channels.filter(c => c && Array.isArray(c.members));
+    const nextChannels = result.channels.filter(c => c && Array.isArray(c.members));
+    const changes = voiceMembershipChanges(state.channels, nextChannels, state.voiceSeen);
+    state.voiceSeen = true;
+    state.voiceEntering = changes.entering;
+    state.voiceLeaving = changes.leaving;
+    state.channels = nextChannels;
     observeMissingStarts();
     state.guild = result.guild || null;
     const syncTime = new Date().toLocaleTimeString("de-DE", {hour: "2-digit", minute: "2-digit", second: "2-digit"});
@@ -1144,7 +1221,7 @@ $("createChannelForm").addEventListener("submit", async event => {
       body: JSON.stringify({action: "create_channel", name, user_limit: userLimit})
     });
     $("createChannelDialog").close();
-    toast("Kanal erstellt: " + (result.channel?.name || name));
+    toast("Kanal erstellt: " + (result.channel?.name || name), "success");
     await refresh();
   } catch (error) {
     text("createChannelError", error.message);

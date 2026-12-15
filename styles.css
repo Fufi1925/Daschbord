@@ -490,3 +490,57 @@ button.nav.active{background:#34353d}
 .member-state-icon.server-state{color:#ff6874}
 .member-state-icon svg{height:14px;width:14px}
 @media(max-width:370px){.member-name-line{gap:4px}.member-state-icons{gap:2px}.member-state-icon svg{height:13px;width:13px}}
+
+
+/* Polished interaction feedback without disabling or dimming live moderation buttons. */
+:root{--motion-spring:cubic-bezier(.2,.85,.2,1);--motion-exit:cubic-bezier(.46,0,.85,.28)}
+.member-row{transition:background-color .22s ease,border-color .22s ease,transform .3s var(--motion-spring)}
+.member-row.is-pending{background:transparent}
+.member-action{transition:background .24s var(--motion-spring),color .2s ease,border-color .2s ease,transform .3s var(--motion-spring),box-shadow .25s ease}
+.member-action:active:not(:disabled){transform:scale(.9)}
+.member-action.active:not(.disconnect){box-shadow:0 0 0 1px #ff59652a inset,0 3px 14px #ff596512}
+.channel{transition:border-color .25s ease,background .25s ease,box-shadow .3s ease,transform .35s var(--motion-spring)}
+.channel:hover{border-color:#494b59;box-shadow:0 13px 32px #00000022}
+.nav,.mobile-view-tabs button,.soundboard-tile,.soundboard-tab,.soundboard-all-btn,.setting-switch,.move-dialog-actions button{
+  transition:color .2s ease,background-color .22s ease,border-color .22s ease,box-shadow .3s ease,transform .3s var(--motion-spring)}
+.nav:active,.soundboard-tab:active,.soundboard-all-btn:active,.move-dialog-actions button:active{transform:scale(.97)}
+.soundboard-card:hover .soundboard-tile{transform:translateY(-2px)}
+@keyframes voice-member-arrive{
+  from{opacity:0;transform:translate3d(22px,0,0) scale(.975)}
+  to{opacity:1;transform:translate3d(0,0,0) scale(1)}
+}
+@keyframes voice-member-depart{
+  from{opacity:1;transform:translate3d(0,0,0) scale(1);max-height:var(--voice-row-height,64px);padding-top:8px;padding-bottom:8px}
+  to{opacity:0;transform:translate3d(-20px,0,0) scale(.97);max-height:0;padding-top:0;padding-bottom:0;border-width:0}
+}
+.member-row.voice-member-enter{animation:voice-member-arrive .45s var(--motion-spring) both}
+.member-row.voice-member-leave{
+  min-height:0;overflow:hidden;pointer-events:none;
+  animation:voice-member-depart .37s var(--motion-exit) forwards}
+@keyframes voice-channel-depart{to{opacity:0;transform:translateY(-12px) scale(.98)}}
+/* Action notifications are pinned to the top right, including on mobile. */
+.toast{
+  top:calc(env(safe-area-inset-top,0px) + 17px);bottom:auto;
+  right:calc(env(safe-area-inset-right,0px) + 17px);
+  width:max-content;max-width:min(420px,calc(100vw - 34px));
+  padding:14px 17px 14px 20px;border:1px solid #546079;border-radius:13px;
+  color:#f0f2ff;background:linear-gradient(120deg,#2b354b,#202735);
+  box-shadow:0 18px 50px #0009,0 2px 12px #0004;backdrop-filter:blur(18px);
+  font-size:12px;font-weight:650;line-height:1.5;
+  opacity:0;transform:translate3d(calc(100% + 40px),0,0) scale(.98);
+  transition:transform .48s var(--motion-spring),opacity .35s ease;
+  will-change:transform,opacity;overflow:hidden;pointer-events:none
+}
+.toast::before{content:"";position:absolute;left:0;top:0;bottom:0;width:4px;background:#8ba5ff}
+.toast.visible{opacity:1;transform:translate3d(0,0,0) scale(1)}
+.toast.info{background:linear-gradient(120deg,#253455,#1c263b);border-color:#506fa9;color:#e7efff}
+.toast.info::before{background:#85adff}
+.toast.success{background:linear-gradient(120deg,#193c35,#1c292c);border-color:#3f8d73;color:#dcfff0}
+.toast.success::before{background:#4bd5a2}
+.toast.warning{background:linear-gradient(120deg,#46321d,#292523);border-color:#a87836;color:#ffeed5}
+.toast.warning::before{background:#ffb95e}
+.toast.danger,.toast.error{background:linear-gradient(120deg,#4b262e,#2b2229);border-color:#ad5162;color:#ffe5e8}
+.toast.danger::before,.toast.error::before{background:#ff687b}
+@media(max-width:600px){.toast{top:calc(env(safe-area-inset-top,0px) + 10px);right:10px;max-width:calc(100vw - 20px);font-size:11px}}
+@media(prefers-reduced-motion:reduce){.member-row.voice-member-enter,.member-row.voice-member-leave{animation:none!important}
+  .member-row.voice-member-leave{display:none!important}.toast{will-change:auto;transform:none!important}}
