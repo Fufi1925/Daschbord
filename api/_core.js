@@ -66,7 +66,7 @@ export function authenticated(req) {
   const expected = Buffer.from(mac(data,process.env.DASHBOARD_SESSION_SECRET),"base64url");
   return supplied.length === expected.length && timingSafeEqual(supplied,expected);
 }
-export function assertion(method,path,body="") {
+export function assertion(method,path,body="",query="") {
   const now = Math.floor(Date.now()/1000);
   const claim = {
     actor: process.env.VOICE_OWNER_ID,
@@ -77,7 +77,7 @@ export function assertion(method,path,body="") {
     method,
     owner: true,
     path,
-    query: "",
+    query,
     service: "bff",
     v: 1
   };
