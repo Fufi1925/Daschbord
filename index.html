@@ -6,8 +6,8 @@
   <meta name="theme-color" content="#111214">
   <meta name="description" content="CloudTIX Voice Control – privates Sprachkanal-Dashboard">
   <title>CloudTIX · Voice Control</title>
-  <link rel="stylesheet" href="/styles.css?v=voice-motion-12">
-  <script src="/app.js?v=voice-motion-12" defer></script>
+  <link rel="stylesheet" href="/styles.css?v=voice-settings-13">
+  <script src="/app.js?v=voice-settings-13" defer></script>
 </head>
 <body>
 <div class="layout">
@@ -196,6 +196,40 @@
     <select id="moveTarget" required></select>
     <div class="move-dialog-actions"><button type="button" id="moveCancel">Abbrechen</button><button type="submit">Verschieben</button></div>
   </form>
+</dialog>
+<dialog id="channelSettingsDialog" class="channel-settings-dialog" aria-labelledby="channelSettingsTitle">
+  <div class="channel-settings-content">
+    <header class="channel-settings-header">
+      <div><span class="channel-settings-kicker">SPRACHKANAL · EINSTELLUNGEN</span>
+        <h2 id="channelSettingsTitle">Sprachkanal</h2>
+        <p>Änderungen werden direkt in Discord gespeichert.</p></div>
+      <button type="button" id="channelSettingsClose" class="channel-settings-close" aria-label="Schließen">×</button>
+    </header>
+    <section class="channel-settings-section" aria-labelledby="channelLimitHeading">
+      <div class="channel-setting-title"><div><h3 id="channelLimitHeading">Nutzerlimit festlegen</h3>
+        <p id="channelCurrentLimit">Aktuell: unbegrenzt</p></div>
+        <span id="channelLimitPreview" class="channel-limit-preview">Unbegrenzt</span>
+      </div>
+      <div class="channel-limit-controls">
+        <input type="range" id="channelLimitRange" min="1" max="99" step="1" value="25" aria-label="Maximale Anzahl Nutzer">
+        <button type="button" id="channelUnlimited" class="channel-unlimited" aria-pressed="true">∞ <span>Unbegrenzt</span></button>
+      </div>
+      <div class="channel-range-markers"><span>1 Person</span><span>99 Personen</span></div>
+      <button type="button" id="channelLimitSave" class="channel-setting-primary">Limit speichern</button>
+    </section>
+    <section class="channel-settings-section" aria-labelledby="channelStatusHeading">
+      <div class="channel-setting-title"><div><h3 id="channelStatusHeading">Kanalstatus</h3>
+        <p>Aktueller Status:</p><p id="channelCurrentStatus" class="channel-status-current">Kein Status gesetzt</p></div>
+      </div>
+      <label for="channelStatusInput" class="channel-setting-label">Status setzen oder bearbeiten</label>
+      <textarea id="channelStatusInput" rows="2" maxlength="500" placeholder="Was passiert gerade im Talk?"></textarea>
+      <div class="channel-status-actions">
+        <button type="button" id="channelStatusClear" class="channel-setting-secondary">Status löschen</button>
+        <button type="button" id="channelStatusSave" class="channel-setting-primary">Status speichern</button>
+      </div>
+    </section>
+    <p id="channelSettingsError" class="channel-settings-error" role="alert"></p>
+  </div>
 </dialog>
 <dialog id="createChannelDialog" class="move-dialog" aria-labelledby="createChannelTitle">
   <form id="createChannelForm">
