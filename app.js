@@ -966,6 +966,7 @@ function memberRow(member, channel) {
   }
   const statusIcons = memberStatusIcons(member);
   const motion = state.voiceStatusMotion.get(voiceKey);
+  if (motion) row.classList.add("voice-status-changed");
   if (statusIcons || motion) {
     const slot = el("span", "member-status-slot");
     if (statusIcons) {
