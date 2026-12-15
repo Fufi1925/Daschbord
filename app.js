@@ -868,6 +868,9 @@ $("soundboardChannel").addEventListener("change", () => {
   renderSoundboard();
 });
 $("soundboardReload").addEventListener("click", () => loadSoundboard(true));
+$("soundboardJump").addEventListener("click", () => {
+  $("soundboardHeading").scrollIntoView({behavior: "smooth", block: "start"});
+});
 $("moveCancel").addEventListener("click", () => {
   state.moveMember = null;
   $("moveDialog").close();
