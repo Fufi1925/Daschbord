@@ -36,7 +36,8 @@ test("channel menu exposes live limit and status, including unlimited and clear 
 });
 
 test("status and limit updates are scoped to the authenticated BFF channel endpoint",()=>{
-  assert.match(proxy,/if \(!authenticated\(req\)\)/);
+  assert.match(proxy,/user=await session\(req\)/);
+  assert.match(proxy,/can\(user.permissions,req.method/);
   assert.match(proxy,/checkOrigin\(req\)/);
   assert.match(proxy,/\["set_limit", "set_status", "clear_status"\]/);
   assert.match(proxy,/channel_id.*settings/);
