@@ -85,9 +85,7 @@ const state = {
     sounds: [], loading: false, loaded: false, error: "", playing: false,
     channelId: "", botChannelId: null, sourceId: "", view: "favorites",
     favorites: restoreFavorites(), requestVersion: 0, visibleLimit: 160,
-    scannedSources: 0, totalSources: 0, unavailableSources: 0, visibleLimit: 160,
-    scannedSources: 0, totalSources: 0, unavailableSources: 0, visibleLimit: 120,
-    sourceCache: new Map(), allProgress: null
+    scannedSources: 0, totalSources: 0, unavailableSources: 0
   }
 };
 
@@ -1135,8 +1133,7 @@ $("soundboardSource").addEventListener("change", () => {
   board.error = "";
   board.requestVersion++;
   board.loading = false;
-  board.visibleLimit = 120;
-  board.allProgress = null;
+  board.visibleLimit = 160;
   $("soundboardSearch").value = "";
   switchSoundboardView("browse");
 });
@@ -1150,18 +1147,18 @@ $("soundboardAllServers").addEventListener("click", () => {
   board.error = "";
   board.requestVersion++;
   board.loading = false;
-  board.visibleLimit = 120;
+  board.visibleLimit = 160;
   $("soundboardSearch").value = "";
   switchSoundboardView("browse");
 });
 $("soundboardMore").addEventListener("click", () => {
-  state.soundboard.visibleLimit += 120;
+  state.soundboard.visibleLimit += 160;
   renderSoundboard();
 });
 $("soundboardFavoritesTab").addEventListener("click", () => switchSoundboardView("favorites"));
 $("soundboardBrowseTab").addEventListener("click", () => switchSoundboardView("browse"));
 $("soundboardSearch").addEventListener("input", () => {
-  state.soundboard.visibleLimit = 120;
+  state.soundboard.visibleLimit = 160;
   renderSoundboard();
 });
 $("createChannelOpen").addEventListener("click", () => {
