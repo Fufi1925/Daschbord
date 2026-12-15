@@ -111,6 +111,72 @@ function connected(ok) {
   text("bridgeLabel", ok ? "Discord synchronisiert" : "Nicht verbunden");
   for (const id of ["sideDot", "topDot"]) $(id).classList.toggle("connected", ok);
 }
+
+function persistPreferences() {
+  try {
+    if (typeof localStorage !== "undefined") localStorage.setItem(PREF_KEY, JSON.stringify(state.prefs));
+  } catch { /* Private mode / storage restrictions: settings remain for this page. */ }
+}
+function renderSettings() {
+  const toggles = {
+    settingAutoRefresh: "autoRefresh",
+    settingShowBots: "showBots",
+    settingShowEmpty: "showEmpty",
+    settingShowTimes: "showTimes",
+    settingCompact: "compact",
+    settingConfirmDisconnect: "confirmDisconnect"
+  };
+  for (const [id, key] of Object.entries(toggles)) $(id).checked = state.prefs[key];
+  $("settingRefresh").value = String(state.prefs.interval);
+  $("settingRefresh").disabled = !state.prefs.autoRefresh;
+  text("settingSyncState", state.prefs.autoRefresh
+    ? "Aktiv · alle " + state.prefs.interval + " Sekunden" : "Pausiert · nur manuelles Laden");
+  text("footerRefresh", state.prefs.autoRefresh
+    ? "Automatische Aktualisierung · " + state.prefs.interval + " Sekunden" : "Aktualisierung pausiert");
+  text("settingsGuild", state.guild?.name || "Nicht verbunden");
+  text("settingsGuildId", state.guild?.id || "—");
+  text("settingsUpdated", state.lastUpdated || "—");
+  if (typeof document.body?.classList?.toggle === "function") {
+    document.body.classList.toggle("compact-rows", state.prefs.compact);
+  }
+}
+function bindSettings() {
+  const toggles = {
+    settingAutoRefresh: "autoRefresh",
+    settingShowBots: "showBots",
+    settingShowEmpty: "showEmpty",
+    settingShowTimes: "showTimes",
+    settingCompact: "compact",
+    settingConfirmDisconnect: "confirmDisconnect"
+  };
+  for (const [id, key] of Object.entries(toggles)) {
+    $(id).addEventListener("change", () => {
+      state.prefs[key] = $(id).checked;
+      persistPreferences();
+      renderSettings();
+      if (state.channels.length) render();
+    });
+  }
+  $("settingRefresh").addEventListener("change", () => {
+    const interval = Number($("settingRefresh").value);
+    if (![4, 8, 15, 30].includes(interval)) return;
+    state.prefs.interval = interval;
+    persistPreferences();
+    renderSettings();
+  });
+  $("settingsSync").addEventListener("click", () => {
+    refresh();
+    toast("Live-Daten werden aktualisiert …");
+  });
+  $("settingsReset").addEventListener("click", () => {
+    state.prefs = {...DEFAULT_PREFS};
+    persistPreferences();
+    renderSettings();
+    if (state.channels.length) render();
+    toast("Anzeigeeinstellungen zurückgesetzt.");
+  });
+}
+
 function quickAction(icon, label, active, danger, disabled, callback) {
   const button = el("button", "member-action" + (active ? " active" : "") + (danger ? " disconnect" : ""));
   button.type = "button";
@@ -614,4 +680,6 @@ $("refresh").addEventListener("click", () => refresh());
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden && state.loggedIn) refresh();
 });
+bindSettings();
+renderSettings();
 begin();
