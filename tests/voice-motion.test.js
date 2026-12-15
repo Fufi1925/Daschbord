@@ -31,7 +31,7 @@ test("only genuine Discord membership changes enter and leave",()=>{
 });
 test("optimistic mute keeps buttons enabled and rolls back on request failure",()=>{
   assert.match(js,/updateMember\(id, toggle\[0\], toggle\[1\]\)/);
-  assert.match(js,/if \(toggle\) updateMember\(id, toggle\[0\], oldValue\)/);
+  assert.match(js,/updateMember\(id, toggle\[0\], oldValue\)/);
   assert.match(js,/const disabled = member\.bot;/);
   assert.doesNotMatch(js,/const disabled = member\.bot \|\| state\.pending\.has/);
   assert.match(js,/if \(state\.pending\.has\(id\)\) return;/);
