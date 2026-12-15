@@ -165,6 +165,14 @@ function avatar(member) {
   }
   return el("span", "avatar-letter", String(member.name || "?").slice(0, 1).toUpperCase());
 }
+function apiErrorMessage(body,status){
+ const candidates=[body?.error?.message,body?.error?.detail,body?.error,body?.message,body?.detail];
+ const msg=candidates.find(v=>typeof v==="string"&&v.trim()&&v!=="[object Object]");
+ const code=typeof body?.error?.code==="string"?body.error.code:"";
+ if(status===429||/rate.?limit|too_many/i.test(code))return "Zu viele Anmeldeanfragen. Bitte versuche es in einer Minute erneut.";
+ if(status===403&&!msg)return "Diese Anfrage wurde aus Sicherheitsgründen abgelehnt.";
+ return msg?msg.trim().slice(0,240):"Serverfehler ("+status+"). Bitte erneut versuchen.";
+}
 async function request(path, options = {}) {
   // A stalled backend may never finish the initial channel request.
   // Stop it after a bounded wait so the dashboard can retry cleanly.
@@ -175,7 +183,7 @@ async function request(path, options = {}) {
     let body;
     try { body = await res.json(); } catch { body = {error: "Ungültige Serverantwort."}; }
     if (!res.ok) {
-      const error = new Error(String(body.error || "Serverfehler " + res.status));
+      const error = new Error(apiErrorMessage(body,res.status));
       error.httpStatus = res.status;
       const raw = res.headers?.get?.("Retry-After");
       const seconds = raw && Number.isFinite(Number(raw)) ? Number(raw) : raw ? (Date.parse(raw) - Date.now()) / 1000 : 0;
@@ -259,30 +267,51 @@ function loginScreen(show) {
  $("dashboardLayout").hidden=show;
  if(!show)stopPairing();
 }
-async function startPairing(){
+async function startPairing({resume=false}={}){
  if(authBusy||state.loggedIn)return;
- stopPairing();const epoch=authEpoch;authBusy=true;setAuthStatus("creating","QR-Code wird erstellt …");
+ stopPairing();const epoch=authEpoch;authBusy=true;setAuthStatus("creating","QR-Code wird geladen …");
+ const post=op=>request("/api/auth?op="+op,{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});
+ async function finish(){
+  const done=await post("poll");
+  if(epoch!==authEpoch)return true;
+  if(done.status==="approved"){setAuthStatus("boot","Anmeldung wird geprüft …");await checkInitialSession();return true;}
+  if(done.status==="denied"){location.replace(PUBLIC_HOME);return true;}
+  if(done.status==="expired"){setAuthStatus("expired","QR-Code abgelaufen. Erstelle einen neuen.");return true;}
+  return false;
+ }
  try{
-  const result=await request("/api/auth?op=pair",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});
+  let result=resume?await request("/api/auth?op=pair"):null;
+  if(epoch!==authEpoch)return;
+  if(result?.status==="denied"){location.replace(PUBLIC_HOME);return;}
+  if(result?.status==="approved"&&await finish())return;
+  if(!result?.qr)result=await post("pair");
   if(epoch!==authEpoch)return;
   if(typeof result.qr!=="string"||!result.qr.startsWith("data:image/png;base64,")||!/^\d{6}$/.test(result.code))throw Error("QR-Code konnte nicht erstellt werden.");
   $("authQR").src=result.qr;text("authCode",result.code);
   const end=Date.now()+Math.min(300,Number(result.expiresIn)||300)*1000;
+  let delay=5000;
   setAuthStatus("pair","Scanne den QR-Code mit deiner Handykamera und bestätige den Zahlencode.");
   const poll=async()=>{
    if(epoch!==authEpoch||state.loggedIn)return;
    if(Date.now()>=end){setAuthStatus("expired","QR-Code abgelaufen. Erstelle einen neuen.");return;}
    text("authExpiry","Gültig für "+Math.max(1,Math.ceil((end-Date.now())/1000))+" s");
+   if(document.hidden){authTimer=setTimeout(poll,5000);return;}
    try{
-    const reply=await request("/api/auth?op=poll",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});
+    const reply=await request("/api/auth?op=poll");
     if(epoch!==authEpoch)return;
-    if(reply.status==="approved"){setAuthStatus("boot","Anmeldung wird geprüft …");await checkInitialSession();return;}
+    if(reply.status==="approved"&&await finish())return;
     if(reply.status==="denied"){location.replace(PUBLIC_HOME);return;}
     if(reply.status==="expired"){setAuthStatus("expired","QR-Code abgelaufen. Erstelle einen neuen.");return;}
-   }catch{if(epoch!==authEpoch)return;text("authExpiry","Verbindung wird erneut geprüft …");}
-   if(epoch===authEpoch)authTimer=setTimeout(poll,2300);
+    text("authMessage","Scanne den QR-Code mit deiner Handykamera und bestätige den Zahlencode.");
+    delay=5000;
+   }catch(error){
+    if(epoch!==authEpoch)return;
+    text("authMessage",error.message||"Verbindung wird erneut geprüft …");
+    delay=Math.max(10000,Math.min(60000,error.retryAfterMs||0),Math.min(30000,delay*2));
+   }
+   if(epoch===authEpoch)authTimer=setTimeout(poll,delay);
   };
-  authTimer=setTimeout(poll,1000);
+  authTimer=setTimeout(poll,5000);
  }catch(error){if(epoch===authEpoch)setAuthStatus("error",error.message||"Anmeldung vorübergehend nicht verfügbar.");}
  finally{authBusy=false;$("authNewQR").disabled=false;$("authDirect").disabled=false;}
 }
@@ -309,7 +338,7 @@ async function checkInitialSession(){
   state.loggedIn=false;state.access=null;
   if(!session.configured){setAuthStatus("unavailable","Die Discord-Anmeldung ist noch nicht eingerichtet.");return;}
   setAuthStatus("ready","Melde dich sicher mit deinem Discord-Konto an.");
-  await startPairing();
+  await startPairing({resume:true});
  }catch{setAuthStatus("error","Die Anmeldung ist momentan nicht erreichbar. Bitte versuche es erneut.");}
 }
 let accessCheckBusy=false;
@@ -408,7 +437,7 @@ async function revokeOwnerUser(){
  finally{$("ownerSave").disabled=false;$("ownerRevoke").disabled=false;}
 }
 function bindAccess(){
- $("authNewQR").addEventListener("click",startPairing);
+ $("authNewQR").addEventListener("click",()=>startPairing());
  $("authDirect").addEventListener("click",directLogin);
  $("authRetry").addEventListener("click",checkInitialSession);
  $("ownerSearch").addEventListener("input",()=>{ownerUI.version++;clearTimeout(ownerSearchTimer);ownerSearchTimer=setTimeout(searchOwnerUsers,300);});
