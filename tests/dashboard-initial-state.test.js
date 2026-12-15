@@ -25,6 +25,7 @@ function boot(authenticated) {
           contains(name) { return flags.has(name); }
         },
         focus() {},
+        replaceChildren() {},
         addEventListener(name, callback) { handlers.set(id + ":" + name, callback); }
       });
     }
@@ -34,6 +35,8 @@ function boot(authenticated) {
   const context = {
     document: {
       getElementById: element,
+    createElement(tag) { return {tagName: tag, className: "", textContent: "", append() {}, replaceChildren() {}, setAttribute() {}, addEventListener() {}}; },
+      createDocumentFragment() { return {append() {}}; },
       addEventListener() {},
       hidden: false
     },
