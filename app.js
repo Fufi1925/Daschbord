@@ -118,7 +118,7 @@ function restorePreferences() {
   return {...DEFAULT_PREFS};
 }
 const state = {
-  channels: [], guild: null, loggedIn: false, refreshing: false, voiceError: "",
+  channels: [], guild: null, loggedIn: false, refreshing: false, voiceError: "", access:null,
   analytics: {guildId:"",points:[],range:"1h",metric:"people",storageOK:true,chartSignature:"",liveSignature:""},
   pending: new Set(), drag: null, toastTimer: null, activeTab: "voice",
   voiceSeen: false, voiceEntering: new Set(), voiceLeaving: new Set(),
@@ -223,9 +223,198 @@ function toast(message, variant = "info", sound = null) {
   clearTimeout(state.toastTimer);
   state.toastTimer = setTimeout(() => node.classList.remove("visible"), state.prefs.toastDuration);
 }
+
+const PUBLIC_HOME = "https://cloudtix.vercel.app";
+const ACCESS_ACTIONS = Object.freeze({move:"move",mute:"mute",unmute:"mute",deafen:"deafen",undeafen:"deafen",disconnect:"disconnect",set_limit:"channel_limit",set_status:"channel_status",clear_status:"channel_status",create_channel:"create_channel",play_sound:"play_sound"});
+function hasPermission(key) {return state.loggedIn && (key==="owner"?state.access?.owner===true:state.access?.permissions?.[key]===true);}
+function mayReadVoice(){return hasPermission("voice")||hasPermission("insights");}
+function accessFingerprint(user){return JSON.stringify([user?.id,user?.owner,Object.entries(user?.permissions||{}).sort(([a],[b])=>a.localeCompare(b))]);}
+function applyAccess(user){
+ state.access=user;state.loggedIn=!!user;
+ const map={voice:["navVoice","mobileVoice"],insights:["navInsights","mobileInsights"],settings:["navSettings","mobileSettings"],owner:["navOwner","mobileOwner"]};
+ for(const [key,ids] of Object.entries(map))for(const id of ids)$(id).hidden=!hasPermission(key);
+ for(const key of ["voice","insights","settings","owner","soundboard","play_sound","move","mute","deafen","disconnect","channel_limit","channel_status","create_channel","status_icons","talk_times","channel_status_view"]){
+  document.body.classList.toggle("access-no-"+key,!hasPermission(key));
+ }
+ text("accountName",user?.name||"");
+ text("accountRole",user?.owner?"Owner":"Freigegebener Zugriff");
+ const first=["voice","insights","settings","owner"].find(hasPermission);
+ showTab(hasPermission(state.activeTab)?state.activeTab:first||"restricted");
+}
+let authEpoch=0,authTimer=null,authBusy=false;
+function stopPairing(){authEpoch++;clearTimeout(authTimer);authTimer=null;}
+function setAuthStatus(mode,message=""){
+ const root=$("authScreen");
+ root.dataset.mode=mode;
+ text("authMessage",message);
+ $("authPair").hidden=mode!=="pair";
+ $("authChoices").hidden=!(mode==="ready"||mode==="pair"||mode==="expired"||mode==="error");
+ $("authRetry").hidden=mode!=="unavailable"&&mode!=="error";
+ $("authLoader").hidden=mode!=="boot"&&mode!=="creating";
+ $("authNewQR").disabled=authBusy;
+ $("authDirect").disabled=authBusy;
+}
 function loginScreen(show) {
-  $("authScreen").classList.toggle("hidden", !show);
-  if (show) $("password").focus();
+ $("authScreen").classList.toggle("hidden",!show);
+ $("dashboardLayout").hidden=show;
+ if(!show)stopPairing();
+}
+async function startPairing(){
+ if(authBusy||state.loggedIn)return;
+ stopPairing();const epoch=authEpoch;authBusy=true;setAuthStatus("creating","QR-Code wird erstellt …");
+ try{
+  const result=await request("/api/auth?op=pair",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});
+  if(epoch!==authEpoch)return;
+  if(typeof result.qr!=="string"||!result.qr.startsWith("data:image/png;base64,")||!/^\d{6}$/.test(result.code))throw Error("QR-Code konnte nicht erstellt werden.");
+  $("authQR").src=result.qr;text("authCode",result.code);
+  const end=Date.now()+Math.min(300,Number(result.expiresIn)||300)*1000;
+  setAuthStatus("pair","Scanne den QR-Code mit deiner Handykamera und bestätige den Zahlencode.");
+  const poll=async()=>{
+   if(epoch!==authEpoch||state.loggedIn)return;
+   if(Date.now()>=end){setAuthStatus("expired","QR-Code abgelaufen. Erstelle einen neuen.");return;}
+   text("authExpiry","Gültig für "+Math.max(1,Math.ceil((end-Date.now())/1000))+" s");
+   try{
+    const reply=await request("/api/auth?op=poll",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});
+    if(epoch!==authEpoch)return;
+    if(reply.status==="approved"){setAuthStatus("boot","Anmeldung wird geprüft …");await checkInitialSession();return;}
+    if(reply.status==="denied"){location.replace(PUBLIC_HOME);return;}
+    if(reply.status==="expired"){setAuthStatus("expired","QR-Code abgelaufen. Erstelle einen neuen.");return;}
+   }catch{if(epoch!==authEpoch)return;text("authExpiry","Verbindung wird erneut geprüft …");}
+   if(epoch===authEpoch)authTimer=setTimeout(poll,2300);
+  };
+  authTimer=setTimeout(poll,1000);
+ }catch(error){if(epoch===authEpoch)setAuthStatus("error",error.message||"Anmeldung vorübergehend nicht verfügbar.");}
+ finally{authBusy=false;$("authNewQR").disabled=false;$("authDirect").disabled=false;}
+}
+async function directLogin(){
+ if(authBusy||state.loggedIn)return;
+ stopPairing();authBusy=true;setAuthStatus("creating","Discord wird geöffnet …");
+ try{
+  const result=await request("/api/auth?op=direct",{method:"POST",headers:{"Content-Type":"application/json"},body:"{}"});
+  const url=new URL(result.url);if(url.origin!=="https://discord.com"||url.pathname!=="/oauth2/authorize")throw Error("Ungültige Anmeldung.");
+  location.assign(url.href);
+ }catch(error){setAuthStatus("error",error.message);}
+ finally{authBusy=false;$("authNewQR").disabled=false;$("authDirect").disabled=false;}
+}
+async function checkInitialSession(){
+ loginScreen(true);setAuthStatus("boot","Sitzung wird geprüft …");
+ try{
+  const session=await request("/api/auth");
+  if(session.authenticated===true&&session.user){
+   applyAccess(session.user);loginScreen(false);notice("");
+   renderSoundboard();
+   if(mayReadVoice())await Promise.all([refresh(),hasPermission("soundboard")?loadSoundboardSources():Promise.resolve()]);
+   return;
+  }
+  state.loggedIn=false;state.access=null;
+  if(!session.configured){setAuthStatus("unavailable","Die Discord-Anmeldung ist noch nicht eingerichtet.");return;}
+  setAuthStatus("ready","Melde dich sicher mit deinem Discord-Konto an.");
+  await startPairing();
+ }catch{setAuthStatus("error","Die Anmeldung ist momentan nicht erreichbar. Bitte versuche es erneut.");}
+}
+let accessCheckBusy=false;
+async function checkAccess(){
+ if(!state.loggedIn||accessCheckBusy||document.hidden)return;
+ accessCheckBusy=true;
+ try{
+  const next=await request("/api/auth");
+  if(!next.authenticated){state.loggedIn=false;loginScreen(true);location.replace(PUBLIC_HOME);return;}
+  if(accessFingerprint(next.user)!==accessFingerprint(state.access)){state.loggedIn=false;loginScreen(true);location.reload();}
+ }catch{/* API endpoints independently fail closed while the access store is unavailable. */}
+ finally{accessCheckBusy=false;}
+}
+const ownerUI={entries:[],labels:{},selected:null,version:0};
+function renderOwnerEntries(){
+ const root=$("ownerEntries");root.replaceChildren();
+ text("ownerCount",ownerUI.entries.length+" freigegeben");
+ if(!ownerUI.entries.length){root.append(el("p","owner-empty","Noch keine Nutzer freigegeben."));return;}
+ for(const item of ownerUI.entries){
+  const button=el("button","owner-person"+(ownerUI.selected?.id===item.id?" selected":""));button.type="button";
+  const name=el("span","owner-person-name");name.append(el("strong","",item.name||item.id),el("small","",item.id));
+  const count=Object.values(item.permissions||{}).filter(v=>v===true).length;
+  button.append(name,el("span","owner-person-count",count+" Rechte"));
+  button.addEventListener("click",()=>selectOwnerUser(item));root.append(button);
+ }
+}
+function selectOwnerUser(item){
+ ownerUI.selected={id:item.id,name:item.name||item.id,permissions:{...(item.permissions||{})}};
+ $("ownerEditor").hidden=false;$("ownerEditorEmpty").hidden=true;
+ text("ownerSelectedName",ownerUI.selected.name);text("ownerSelectedId",item.id);
+ const root=$("ownerPermissions");root.replaceChildren();
+ for(const [key,label] of Object.entries(ownerUI.labels)){
+  const row=el("label","owner-permission");const input=el("input");input.type="checkbox";input.checked=ownerUI.selected.permissions[key]===true;
+  input.dataset.permission=key;input.addEventListener("change",()=>{ownerUI.selected.permissions[key]=input.checked;syncOwnerDependencies();});
+  row.append(el("span","",label),input);root.append(row);
+ }
+ syncOwnerDependencies();
+ $("ownerRevoke").hidden=!ownerUI.entries.some(e=>e.id===item.id);
+ text("ownerEditorMessage","");renderOwnerEntries();
+}
+function syncOwnerDependencies(){
+ const p=ownerUI.selected?.permissions;if(!p)return;
+ const voiceOnly=new Set(["soundboard","play_sound","move","mute","deafen","disconnect","channel_limit","channel_status","create_channel"]);
+ for(const input of $("ownerPermissions").querySelectorAll("input[data-permission]")){
+  const key=input.dataset.permission;const disabled=(voiceOnly.has(key)&&!p.voice)||(key==="play_sound"&&!p.soundboard);
+  if(disabled)p[key]=false;
+  input.disabled=disabled;input.checked=p[key]===true;
+ }
+}
+async function loadOwner(){
+ if(!hasPermission("owner"))return;
+ text("ownerMessage","Freigaben werden geladen …");
+ try{const data=await request("/api/owner");ownerUI.entries=Array.isArray(data.entries)?data.entries:[];ownerUI.labels=data.permissions||{};renderOwnerEntries();text("ownerMessage","");}
+ catch(e){text("ownerMessage",e.message);}
+}
+let ownerSearchTimer=null;
+async function searchOwnerUsers(){
+ if(!hasPermission("owner"))return;
+ const query=$("ownerSearch").value.trim();const version=++ownerUI.version;
+ const root=$("ownerSearchResults");root.replaceChildren();
+ if(query.length<2){text("ownerSearchStatus","Mindestens zwei Zeichen eingeben.");return;}
+ text("ownerSearchStatus","Suche …");
+ try{
+  const data=await request("/api/owner?q="+encodeURIComponent(query));
+  if(version!==ownerUI.version||!hasPermission("owner"))return;
+  const rows=Array.isArray(data.members)?data.members:[];
+  text("ownerSearchStatus",rows.length?rows.length+" Treffer":"Keine Mitglieder gefunden.");
+  for(const item of rows){
+   const button=el("button","owner-person");button.type="button";button.append(avatar(item));
+   const name=el("span","owner-person-name");name.append(el("strong","",item.name),el("small","",item.username?"@"+item.username:item.id));button.append(name,el("span","owner-person-count","+"));
+   button.addEventListener("click",()=>{const existing=ownerUI.entries.find(e=>e.id===item.id);selectOwnerUser(existing||{id:item.id,name:item.name,permissions:{}});root.replaceChildren();$("ownerSearch").value="";text("ownerSearchStatus","");});
+   root.append(button);
+  }
+ }catch(e){if(version===ownerUI.version)text("ownerSearchStatus",e.message);}
+}
+async function saveOwnerUser(){
+ if(!hasPermission("owner")||!ownerUI.selected)return;
+ const selected=ownerUI.selected;$("ownerSave").disabled=true;$("ownerRevoke").disabled=true;
+ try{
+  const data=await request("/api/owner",{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify(selected)});
+  if(!data.entry)throw Error("Freigabe konnte nicht gespeichert werden.");
+  ownerUI.entries=ownerUI.entries.filter(e=>e.id!==data.entry.id).concat(data.entry).sort((a,b)=>a.name.localeCompare(b.name,"de"));
+  if(ownerUI.selected?.id===selected.id){selectOwnerUser(data.entry);text("ownerEditorMessage","Freigabe gespeichert.");}else renderOwnerEntries();
+ }catch(e){text("ownerEditorMessage",e.message);}
+ finally{$("ownerSave").disabled=false;$("ownerRevoke").disabled=false;}
+}
+async function revokeOwnerUser(){
+ if(!hasPermission("owner")||!ownerUI.selected||!confirm("Zugriff für "+ownerUI.selected.name+" entziehen?"))return;
+ const id=ownerUI.selected.id;$("ownerSave").disabled=true;$("ownerRevoke").disabled=true;
+ try{
+  await request("/api/owner",{method:"DELETE",headers:{"Content-Type":"application/json"},body:JSON.stringify({id})});
+  ownerUI.entries=ownerUI.entries.filter(e=>e.id!==id);
+  if(ownerUI.selected?.id===id){ownerUI.selected=null;$("ownerEditor").hidden=true;$("ownerEditorEmpty").hidden=false;}
+  renderOwnerEntries();
+ }catch(e){text("ownerEditorMessage",e.message);}
+ finally{$("ownerSave").disabled=false;$("ownerRevoke").disabled=false;}
+}
+function bindAccess(){
+ $("authNewQR").addEventListener("click",startPairing);
+ $("authDirect").addEventListener("click",directLogin);
+ $("authRetry").addEventListener("click",checkInitialSession);
+ $("ownerSearch").addEventListener("input",()=>{ownerUI.version++;clearTimeout(ownerSearchTimer);ownerSearchTimer=setTimeout(searchOwnerUsers,300);});
+ $("ownerSave").addEventListener("click",saveOwnerUser);
+ $("ownerRevoke").addEventListener("click",revokeOwnerUser);
+ for(const id of ["navOwner","mobileOwner"])$(id).addEventListener("click",()=>showTab("owner"));
 }
 function updateSidebar() {
   const name = state.guild?.name || "Kein Server verbunden";
@@ -374,6 +563,7 @@ function memberStart(member, channel) {
   return observed ? {start: observed, source: "dashboard"} : {start: null, source: "unknown"};
 }
 function observeMissingStarts() {
+  if(!hasPermission("talk_times")){state.observed.clear();return;}
   const active = new Set();
   const now = Date.now();
   for (const channel of state.channels) for (const member of channel.members) {
@@ -468,17 +658,20 @@ function trackVoiceGreetings(next, joins, now, enabled) {
 }
 function showTab(next) {
   cancelDrag();
-  const target = ["voice", "insights", "settings"].includes(next) ? next : "voice";
+  const target = ["voice","insights","settings","owner"].includes(next)&&hasPermission(next)?next:(["voice","insights","settings","owner"].find(hasPermission)||"restricted");
   const previous = state.activeTab;
   if (previous !== target && (previous === "voice" || target === "voice")) stopVoiceMotion();
   state.activeTab = target;
   $("voiceView").hidden = target !== "voice";
   $("insightsView").hidden = target !== "insights";
   $("settingsView").hidden = target !== "settings";
+  $("ownerView").hidden = target !== "owner";
+  $("restrictedView").hidden = target !== "restricted";
   for (const [id, selected] of [
     ["navVoice", target === "voice"], ["mobileVoice", target === "voice"],
     ["navInsights", target === "insights"], ["mobileInsights", target === "insights"],
-    ["navSettings", target === "settings"], ["mobileSettings", target === "settings"]
+    ["navSettings", target === "settings"], ["mobileSettings", target === "settings"],
+    ["navOwner", target === "owner"], ["mobileOwner", target === "owner"]
   ]) {
     const button = $(id);
     button.classList.toggle("active", selected);
@@ -487,10 +680,11 @@ function showTab(next) {
   }
   if (target === "insights") renderInsights();
   if (target === "settings") renderSettings();
-  if (target === "voice" && previous !== target && state.prefs.autoRefresh && !document.hidden) refresh();
+  if (target === "owner") loadOwner();
+  if ((target==="voice"||target==="insights") && previous !== target && state.prefs.autoRefresh && !document.hidden && state.loggedIn) refresh();
 }
 
-const HISTORY_KEY = "cloudtix.voice.analytics.v1.";
+const HISTORY_KEY = "cloudtix.voice.analytics.v2.";
 const HISTORY_TTL = 7 * 86400000;
 const HISTORY_MINUTE = 60000;
 const HISTORY_RANGES = Object.freeze({"1h":3600000,"24h":86400000,"7d":HISTORY_TTL});
@@ -523,13 +717,13 @@ function appendHistory(points, now, counts) {
 }
 function loadHistory(guildId, now) {
   const id=String(guildId||"");
-  if(!/^\d{1,20}$/.test(id))return;
+  if(!/^\d{1,20}$/.test(id)||!state.access?.id)return;
   if(state.analytics.guildId===id)return;
   state.analytics.guildId=id;
   state.analytics.points=[];
   state.analytics.storageOK=true;
   state.analytics.chartSignature="";
-  try {state.analytics.points=cleanHistory(JSON.parse(localStorage.getItem(HISTORY_KEY+id)||"[]"),now);}
+  try {state.analytics.points=cleanHistory(JSON.parse(localStorage.getItem(HISTORY_KEY+state.access.id+"."+id)||"[]"),now);}
   catch {state.analytics.storageOK=false;}
 }
 function recordHistory(now) {
@@ -538,7 +732,7 @@ function recordHistory(now) {
   const result=appendHistory(state.analytics.points,now,snapshotCounts(state.channels));
   state.analytics.points=result.points;
   if(result.added){
-    try {localStorage.setItem(HISTORY_KEY+state.analytics.guildId,JSON.stringify(result.points));state.analytics.storageOK=true;}
+    try {localStorage.setItem(HISTORY_KEY+state.access?.id+"."+state.analytics.guildId,JSON.stringify(result.points));state.analytics.storageOK=true;}
     catch {state.analytics.storageOK=false;}
   }
 }
@@ -659,6 +853,7 @@ function insightEntry(label, sub, count, max) {
   bar.append(fill);entry.append(title,bar);return entry;
 }
 function renderInsights() {
+  if(!hasPermission("insights"))return;
   const channels=state.channels;
   const humans=channels.flatMap(c=>c.members.filter(m=>!m.bot));
   const [people,occupied,total,bots]=snapshotCounts(channels);
@@ -713,9 +908,9 @@ function bindAnalytics() {
   $("analyticsRange").addEventListener("change",()=>{const v=$("analyticsRange").value;if(!HISTORY_RANGES[v])return;state.analytics.range=v;renderHistoryChart();});
   $("analyticsMetric").addEventListener("change",()=>{const v=$("analyticsMetric").value;if(!["people","channels"].includes(v))return;state.analytics.metric=v;renderHistoryChart();});
   $("analyticsClear").addEventListener("click",()=>{
-    if(!state.analytics.guildId)return;
+    if(!hasPermission("insights")||!state.analytics.guildId)return;
     if(!globalThis.confirm("Lokal gespeicherten Statistikverlauf dieses Servers löschen?"))return;
-    try{localStorage.removeItem(HISTORY_KEY+state.analytics.guildId);}catch{state.analytics.storageOK=false;}
+    try{localStorage.removeItem(HISTORY_KEY+state.access?.id+"."+state.analytics.guildId);}catch{state.analytics.storageOK=false;}
     state.analytics.points=[];state.analytics.chartSignature="";renderHistoryChart();
   });
 }
@@ -912,7 +1107,7 @@ function renderSoundboard() {
 }
 
 async function loadSoundboardSources() {
-  if (!state.loggedIn || state.soundboard.sourcesLoading) return;
+  if (!hasPermission("soundboard") || state.soundboard.sourcesLoading) return;
   const board = state.soundboard;
   board.sourcesLoading = true;
   board.sourceError = "";
@@ -933,7 +1128,7 @@ async function loadSoundboardSources() {
   }
 }
 async function loadSoundboard(force = false) {
-  if (!state.loggedIn) return;
+  if (!hasPermission("soundboard")) return;
   const board = state.soundboard;
   const source = String(board.sourceId || state.guild?.id || "");
   if (!validSoundScope(source)) {
@@ -1254,17 +1449,16 @@ function memberRow(member, channel) {
   }
   row.dataset.memberId = String(member.id);
   if (state.pending.has(String(member.id))) row.setAttribute("aria-busy", "true");
-  const handle = el("button", "member-drag");
+  const handle = el(hasPermission("move")?"button":"div", "member-drag");
   handle.type = "button";
   handle.dataset.focusKey = "drag";
-  handle.title = "Gedrückt halten und in einen anderen Sprachkanal ziehen";
-  handle.setAttribute("aria-label", member.name + " per Drag-and-Drop verschieben");
+  if(hasPermission("move")){handle.title = "Gedrückt halten und in einen anderen Sprachkanal ziehen";handle.setAttribute("aria-label", member.name + " per Drag-and-Drop verschieben");}
   handle.append(avatar(member));
   const names = el("span", "member-ident");
   const sub = el("span", "member-presence");
   sub.append(el("span", "online-dot"));
   const elapsed = el("time", "member-time", "—");
-  const observation = memberStart(member, channel);
+  const observation = hasPermission("talk_times")?memberStart(member, channel):{start:null,source:"unknown"};
   if (state.prefs.showTimes && observation.start) {
     elapsed.dataset.joinedAt = String(observation.start);
     elapsed.textContent = elapsedText(observation.start);
@@ -1274,7 +1468,7 @@ function memberRow(member, channel) {
     : observation.source === "dashboard" ? "Zeit seit erster Anzeige in diesem Browser, nicht seit Discord-Beitritt"
     : "Live-Zeit seit Bot-Beobachtung, nicht die ursprüngliche Discord-Beitrittszeit";
   elapsed.setAttribute("aria-label", "Talkdauer");
-  if (state.prefs.showTimes) sub.append(elapsed);
+  if (state.prefs.showTimes&&hasPermission("talk_times")) sub.append(elapsed);
   const nameLine = el("span", "member-name-line");
   nameLine.append(el("span", "member-name", member.name || "Unbekannt"));
   if (greetingActive) {
@@ -1287,7 +1481,7 @@ function memberRow(member, channel) {
   const motion = state.voiceStatusMotion.get(voiceKey);
   // A greeting owns the name line. Its status badges use current data without
   // a conflicting audio animation, then appear when the greeting expires.
-  const statusIcons = memberStatusIcons(member, greetingActive ? null : motion);
+  const statusIcons = hasPermission("status_icons") ? memberStatusIcons(member, greetingActive ? null : motion) : null;
   if (statusIcons) {
     if (greetingActive) statusIcons.setAttribute("aria-hidden", "true");
     nameLine.append(statusIcons);
@@ -1398,7 +1592,7 @@ function render() {
     ident.append(voiceIcon, info);
     const amount = el("span", "channel-count", channel.members.length + (channel.user_limit ? "/" + channel.user_limit : "") + " im Talk");
     const oldest = Math.min(...channel.members.map(m => memberStart(m, channel).start).filter(Boolean), Infinity);
-    if (state.prefs.showChannelTimes && Number.isFinite(oldest)) {
+    if (hasPermission("talk_times")&&state.prefs.showChannelTimes && Number.isFinite(oldest)) {
       const since = el("time", "channel-live-time", elapsedText(oldest));
       since.dataset.joinedAt = String(oldest);
       since.title = "Älteste aktuell beobachtete Verbindung in diesem Kanal";
@@ -1413,7 +1607,8 @@ function render() {
     menu.title = "Kanal-Einstellungen";
     menu.setAttribute("aria-label", "Einstellungen für " + channel.name);
     menu.addEventListener("click", () => openChannelSettings(channel));
-    tools.append(amount, menu);
+    tools.append(amount);
+    if(hasPermission("channel_limit")||hasPermission("channel_status"))tools.append(menu);
     const statusValue = channel.status_known ? String(channel.status || "") : "";
     const status = el("span", "channel-status-display" + (statusValue ? " has-status" : ""),
       statusValue || (channel.status_known ? "Kein Status" : "Status wird geladen …"));
@@ -1483,6 +1678,7 @@ function updateMember(memberId, key, value) {
   }
 }
 async function runAction(action, memberId, channelId = null) {
+  if(!Object.hasOwn(ACCESS_ACTIONS,action)||!hasPermission(ACCESS_ACTIONS[action]))return;
   const id = String(memberId);
   if (state.pending.has(id)) return;
   const toggle = {
@@ -1543,7 +1739,7 @@ async function runAction(action, memberId, channelId = null) {
   }
 }
 function beginDrag(event, handle, member, channel) {
-  if (!state.prefs.dragEnabled || !event.isPrimary || (event.pointerType === "mouse" && event.button !== 0) ||
+  if (!hasPermission("move") || !state.prefs.dragEnabled || !event.isPrimary || (event.pointerType === "mouse" && event.button !== 0) ||
       member.bot || state.pending.has(String(member.id))) return;
   cancelDrag();
   const drag = {
@@ -1623,7 +1819,7 @@ function cancelDrag() {
   } catch { /* already released */ }
 }
 async function refresh() {
-  if (!state.loggedIn || state.refreshing || state.drag || state.pending.size || state.channelSettingsBusy ||
+  if (!state.loggedIn || !mayReadVoice() || state.refreshing || state.drag || state.pending.size || state.channelSettingsBusy ||
       Date.now() < (state.refreshBackoffUntil || 0)) return;
   state.refreshing = true;
   const requestEpoch = state.voiceViewEpoch;
@@ -1651,7 +1847,7 @@ async function refresh() {
     state.channels = nextChannels;
     observeMissingStarts();
     state.guild = result.guild || null;
-    recordHistory(Date.now());
+    if(hasPermission("insights"))recordHistory(Date.now());
     const syncTime = new Date().toLocaleTimeString("de-DE", {hour: "2-digit", minute: "2-digit", second: "2-digit"});
     text("updated", "Stand " + syncTime);
     state.lastUpdated = syncTime;
@@ -1673,43 +1869,23 @@ async function refresh() {
     state.refreshBackoffUntil = Date.now() + Math.max(delay, error.httpStatus === 429 ? 5000 : 0, error.retryAfterMs || 0);
     connected(false);
     notice(error.message);
-    if (error.message === "Bitte anmelden.") {
-      state.loggedIn = false;
-      loginScreen(true);
-      renderSoundboard();
-    }
+    if (error.httpStatus===401) {state.loggedIn=false;loginScreen(true);location.replace(PUBLIC_HOME);}
+    else if(error.httpStatus===403)checkAccess();
   } finally {
     state.refreshing = false;
   }
 }
 function shouldAutoRefresh(snapshot, hidden, now) {
-  return snapshot.loggedIn && !hidden && snapshot.prefs.autoRefresh &&
+  return snapshot.loggedIn && (!snapshot.access || snapshot.access.permissions?.voice===true || snapshot.access.permissions?.insights===true) && !hidden && snapshot.prefs.autoRefresh &&
     (!snapshot.prefs.refreshOnlyVoice || snapshot.activeTab === "voice") &&
     !snapshot.refreshing && !snapshot.drag && !snapshot.pending.size && !snapshot.channelSettingsBusy &&
     now >= (snapshot.refreshBackoffUntil || 0) &&
     now - snapshot.lastRefreshAt >= snapshot.prefs.interval * 1000;
 }
-async function begin() {
-  try {
-    const session = await request("/api/auth");
-    state.loggedIn = session.authenticated === true;
-    loginScreen(!state.loggedIn);
-    renderSoundboard();
-    if (!session.configured) text("authError", "Das Dashboard ist noch nicht fertig eingerichtet.");
-    if (state.loggedIn) {
-      loading();
-      // The sound-server list must not wait on a stalled or failing voice snapshot.
-      await Promise.all([refresh(), loadSoundboardSources()]);
-    } else {
-      notice("");
-    }
-  } catch {
-    loginScreen(true);
-    text("authError", "Website-Backend nicht erreichbar.");
-  }
-  setInterval(() => {
-    if (shouldAutoRefresh(state, document.hidden, Date.now())) refresh();
-  }, 250);
+async function begin(){
+ await checkInitialSession();
+ setInterval(()=>{if(shouldAutoRefresh(state,document.hidden,Date.now()))refresh();},250);
+ setInterval(checkAccess,15000);
 }
 for (const id of ["navVoice", "mobileVoice"]) $(id).addEventListener("click", () => showTab("voice"));
 for (const id of ["navInsights", "mobileInsights"]) $(id).addEventListener("click", () => showTab("insights"));
@@ -1849,32 +2025,11 @@ $("channelSort").addEventListener("change", render);
 // Update running clocks every second, independent of the four-second API refresh.
 setInterval(() => { if (state.loggedIn && !document.hidden) tickDurations(); }, 1000);
 
-$("authForm").addEventListener("submit", async event => {
-  event.preventDefault();
-  text("authError", "");
-  try {
-    await request("/api/auth", {
-      method: "POST",
-      headers: {"Content-Type": "application/json"},
-      body: JSON.stringify({password: $("password").value})
-    });
-    $("password").value = "";
-    state.loggedIn = true;
-    state.voiceError = "";
-    state.refreshFailures = 0;
-    state.refreshBackoffUntil = 0;
-    loginScreen(false);
-    renderSoundboard();
-    loading();
-    await Promise.all([refresh(), loadSoundboardSources()]);
-  } catch (error) {
-    text("authError", error.message);
-  }
-});
 $("logout").addEventListener("click", async () => {
   cancelDrag();
-  await request("/api/auth", {method: "DELETE"}).catch(() => {});
+  try{await request("/api/auth", {method: "DELETE"});}catch(e){toast(e.message,true);return;}
   state.loggedIn = false;
+  state.access=null;
   state.voiceError = "";
   state.refreshFailures = 0;
   state.refreshBackoffUntil = 0;
@@ -1897,14 +2052,17 @@ $("logout").addEventListener("click", async () => {
   connected(false);
   render();
   loginScreen(true);
+  checkInitialSession();
 });
 $("refresh").addEventListener("click", () => refresh());
 document.addEventListener("visibilitychange", () => {
   stopVoiceMotion();
+  if (!document.hidden)checkAccess();
   if (!document.hidden && state.loggedIn && state.prefs.autoRefresh && state.prefs.refreshOnFocus && (!state.prefs.refreshOnlyVoice || state.activeTab === "voice")) refresh();
 });
 bindSettings();
 bindAnalytics();
+bindAccess();
 renderSettings();
 updateSidebar();
 updateSoundboardSources([]);
