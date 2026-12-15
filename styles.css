@@ -412,3 +412,53 @@ button.nav.active{background:#34353d}
  .soundboard-name{font-size:9px}
 }
 @media(max-width:380px){.soundboard-list{grid-template-columns:repeat(3,minmax(0,1fr))}}
+
+
+/* CloudTIX Soundboard v6: full-width favorites, compact source browser. */
+#voiceView .voice-bottom-layout{width:100%;display:block;margin:14px 0 0}
+#voiceView .soundboard-panel{width:100%;max-width:none;min-width:0;border-radius:13px;border:1px solid #3a3b46;box-shadow:none}
+#voiceView .soundboard-head{min-height:44px;padding:10px 15px}
+#voiceView .soundboard-head h2{font-size:16px}
+.soundboard-head-actions{display:flex;align-items:center;margin-left:auto}
+.soundboard-tabs{display:flex;align-items:center;gap:6px;padding:11px 15px 0}
+.soundboard-tabs button{border:1px solid #3d3f4b;border-radius:9px;background:#282a32;color:#9da1af;font-size:12px;font-weight:700;padding:8px 12px;line-height:1.2}
+.soundboard-tabs button:hover{background:#373945;color:#e5e5fc}
+.soundboard-tabs button.active{background:#38406d;border-color:#646ed0;color:#f2f3ff}
+.soundboard-tabs button span{display:inline-flex;align-items:center;justify-content:center;min-width:18px;border-radius:9px;background:#ffffff1a;padding:1px 5px;margin-left:4px;font-size:10px;font-variant-numeric:tabular-nums}
+#voiceView .soundboard-controls{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;padding:10px 15px 0}
+#voiceView .soundboard-controls label{font-size:10px;color:#a6a8b7;min-width:0}
+#voiceView .soundboard-controls select{max-width:none;display:block;width:100%;padding:8px 10px;font-size:12px}
+.soundboard-browse-tools{padding:9px 15px 0}
+.soundboard-browse-tools[hidden]{display:none!important}
+.soundboard-browse-tools input{width:100%;min-width:0;border:1px solid #444651;background:#282a32;color:#e6e8f4;border-radius:9px;padding:8px 11px;font-size:12px}
+#voiceView .soundboard-status{margin:8px 15px 0;font-size:11px;line-height:1.5}
+#voiceView .soundboard-status:empty{display:none}
+#voiceView .soundboard-list{display:grid;grid-template-columns:repeat(auto-fill,minmax(107px,1fr));gap:9px;padding:13px 15px 16px;max-height:350px;overflow:auto;align-content:start}
+#voiceView .soundboard-list.is-favorites{max-height:none;overflow:visible}
+.soundboard-card{position:relative;min-width:0}
+.soundboard-card .soundboard-tile{width:100%;min-height:86px;padding:18px 7px 10px;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:6px;border:1px solid #3c3e4a;border-radius:11px;background:#262831}
+.soundboard-card .soundboard-tile:hover:not(:disabled){background:#323544;border-color:#7c85ea}
+.soundboard-card .soundboard-tile:focus-visible,.soundboard-star:focus-visible{outline:2px solid #9fa9ff;outline-offset:2px}
+.soundboard-card .soundboard-emoji{font-size:26px;min-height:30px}
+.soundboard-card .soundboard-custom-emoji{width:30px;height:30px}
+.soundboard-card .soundboard-name{font-size:11px;line-height:1.25;max-width:100%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.soundboard-star{position:absolute;top:5px;right:5px;z-index:1;display:grid;place-items:center;width:25px;height:25px;padding:0;border:1px solid transparent;border-radius:7px;background:#191a2080;color:#8e92a0;font-size:17px;font-weight:600;line-height:1}
+.soundboard-star:hover{background:#474b5f;color:#ffd76c}
+.soundboard-star.active{background:#5e4d264d;color:#ffd76c}
+#voiceView .soundboard-empty{grid-column:1/-1;text-align:left;padding:10px 2px;color:#969cac;font-size:12px;margin:0}
+@media(min-width:1450px){#voiceView .soundboard-list{grid-template-columns:repeat(auto-fill,minmax(116px,1fr))}}
+@media(max-width:690px){
+ #voiceView .soundboard-head{padding:9px 12px}
+ .soundboard-tabs{padding:9px 11px 0}
+ .soundboard-tabs button{padding:8px 10px;font-size:11px}
+ #voiceView .soundboard-controls{gap:7px;padding:9px 11px 0}
+ #voiceView .soundboard-controls label{font-size:10px}
+ #voiceView .soundboard-controls select{font-size:11px;padding:7px}
+ .soundboard-browse-tools{padding:8px 11px 0}
+ #voiceView .soundboard-list{grid-template-columns:repeat(auto-fill,minmax(85px,1fr));gap:6px;padding:11px;max-height:320px}
+ .soundboard-card .soundboard-tile{min-height:78px;padding:17px 4px 9px}
+ .soundboard-card .soundboard-emoji{font-size:23px}
+ .soundboard-card .soundboard-name{font-size:10px}
+ .soundboard-star{top:3px;right:3px;width:23px;height:23px}
+ #voiceView .soundboard-status{margin:6px 11px 0}
+}
