@@ -33,7 +33,8 @@ const state = {
   channels: [], guild: null, loggedIn: false, refreshing: false,
   pending: new Set(), drag: null, toastTimer: null, activeTab: "voice",
   observed: new Map(), prefs: restorePreferences(), lastRefreshAt: 0, lastUpdated: null,
-  moveMember: null, soundboard: {sounds: [], loading: false, loaded: false, playing: false, channelId: "", botChannelId: null}
+  moveMember: null, disconnectMember: null, creatingChannel: false,
+  soundboard: {sounds: [], loading: false, loaded: false, playing: false, channelId: "", botChannelId: null, sourceId: ""}
 };
 
 function el(tag, klass, value) {
@@ -373,11 +374,11 @@ function updateSoundboardChannels() {
   const select = $("soundboardChannel");
   const wanted = state.soundboard.channelId || String(select.value || "");
   const fragment = document.createDocumentFragment();
-  const placeholder = el("option", "", "Sprachkanal auswählen …");
+  const placeholder = el("option", "", "Talk wählen");
   placeholder.value = "";
   fragment.append(placeholder);
   for (const channel of state.channels) {
-    const option = el("option", "", channel.name + " · " + channel.members.length + " im Talk");
+    const option = el("option", "", channel.name);
     option.value = String(channel.id);
     fragment.append(option);
   }
@@ -404,47 +405,74 @@ function soundboardSymbol(sound) {
   }
   return emoji;
 }
+function updateSoundboardSources(sources) {
+  const valid = Array.isArray(sources) ? sources.filter(source => source &&
+    typeof source.name === "string" &&
+    (source.id === "default" || /^[1-9]\d{16,19}$/.test(String(source.id)))) : [];
+  const fallback = state.guild?.id ?
+    [{id: String(state.guild.id), name: state.guild.name || "Dieser Server"}] : [];
+  const available = valid.length ? valid : fallback;
+  const select = $("soundboardSource");
+  const fragment = document.createDocumentFragment();
+  for (const source of available) {
+    const option = el("option", "", source.name);
+    option.value = String(source.id);
+    fragment.append(option);
+  }
+  select.replaceChildren(fragment);
+  const preferred = state.soundboard.sourceId || String(state.guild?.id || "");
+  const selected = available.some(x => String(x.id) === preferred) ?
+    preferred : String(available.find(x => String(x.id) === String(state.guild?.id))?.id ||
+    available[0]?.id || "");
+  state.soundboard.sourceId = selected;
+  select.value = selected;
+}
 function renderSoundboard() {
   const board = state.soundboard;
   const root = $("soundboardSounds");
   const fragment = document.createDocumentFragment();
-  if (!board.loaded && !board.loading) {
-    fragment.append(el("p", "soundboard-empty", "Soundboard erst nach Anmeldung verfügbar."));
-  } else if (board.loading) {
-    fragment.append(el("p", "soundboard-empty", "Sounds werden von Discord geladen …"));
+  if (board.loading) {
+    fragment.append(el("p", "soundboard-empty", "Lade Sounds …"));
+  } else if (!board.loaded) {
+    fragment.append(el("p", "soundboard-empty", "Keine Sounds geladen."));
   } else if (!board.sounds.length) {
-    fragment.append(el("p", "soundboard-empty", "Für diesen Server sind keine verfügbaren Sounds gefunden worden."));
+    fragment.append(el("p", "soundboard-empty", "Keine Sounds."));
   } else {
     for (const sound of board.sounds) {
       const button = el("button", "soundboard-tile");
       button.type = "button";
-      button.title = "„" + sound.name + "“ im gewählten Talk abspielen";
+      button.title = "„" + sound.name + "“ abspielen";
       button.setAttribute("aria-label", sound.name + " abspielen");
       button.disabled = board.playing || !board.channelId;
-      button.append(soundboardSymbol(sound), el("span", "soundboard-name", sound.name),
-        el("span", "soundboard-kind", sound.source === "default" ? "Discord" : "Server"));
+      button.append(soundboardSymbol(sound), el("span", "soundboard-name", sound.name));
       button.addEventListener("click", () => playSound(sound));
       fragment.append(button);
     }
   }
   root.replaceChildren(fragment);
   $("soundboardReload").disabled = board.loading || board.playing || !state.loggedIn;
+  $("soundboardSource").disabled = board.loading || board.playing || !state.loggedIn;
 }
 async function loadSoundboard(force = false) {
   if (!state.loggedIn || state.soundboard.loading) return;
   const board = state.soundboard;
+  const source = board.sourceId || String(state.guild?.id || "");
+  board.sourceId = source;
   board.loading = true;
-  text("soundboardStatus", "Soundboard wird geladen …");
+  text("soundboardStatus", "");
   renderSoundboard();
   try {
-    const result = await request("/api/voice?view=sounds" + (force ? "&refresh=1" : ""));
+    const query = "/api/voice?view=sounds" + (source ? "&source=" + encodeURIComponent(source) : "") +
+      (force ? "&refresh=1" : "");
+    const result = await request(query);
     if (!Array.isArray(result.sounds)) throw new Error("Soundboard-Antwort ungültig.");
     board.sounds = result.sounds.filter(sound => sound && typeof sound.name === "string" &&
       /^[1-9]\d{0,19}$/.test(String(sound.id)));
     board.botChannelId = result.bot_channel_id || null;
     board.loaded = true;
-    text("soundboardStatus", board.sounds.length + " Sounds verfügbar · Tippe einen Sound zum Abspielen.");
+    updateSoundboardSources(result.sources);
     updateSoundboardChannels();
+    text("soundboardStatus", "");
   } catch (error) {
     board.loaded = false;
     text("soundboardStatus", error.message);
@@ -458,16 +486,17 @@ async function playSound(sound) {
   if (!state.loggedIn || board.playing || !board.channelId) return;
   board.playing = true;
   renderSoundboard();
-  text("soundboardStatus", "CloudTIX spielt „" + sound.name + "“ ab …");
+  text("soundboardStatus", "▶ " + sound.name);
   try {
     const result = await request("/api/voice", {
       method: "POST",
       headers: {"Content-Type": "application/json"},
-      body: JSON.stringify({action: "play_sound", sound_id: String(sound.id), channel_id: board.channelId})
+      body: JSON.stringify({action: "play_sound", sound_id: String(sound.id),
+        source_guild_id: board.sourceId || null, channel_id: board.channelId})
     });
     board.botChannelId = result.bot_channel_id || board.channelId;
-    text("soundboardStatus", "„" + sound.name + "“ wurde in Discord abgespielt.");
-    toast("Soundboard: „" + sound.name + "“ abgespielt.");
+    text("soundboardStatus", "");
+    toast("▶ " + sound.name);
   } catch (error) {
     text("soundboardStatus", error.message);
     toast(error.message, true);
@@ -475,6 +504,11 @@ async function playSound(sound) {
     board.playing = false;
     renderSoundboard();
   }
+}
+function confirmDisconnect(member) {
+  state.disconnectMember = String(member.id);
+  text("disconnectMemberLabel", member.name);
+  $("disconnectDialog").showModal();
 }
 
 function memberRow(member, channel) {
@@ -529,9 +563,8 @@ function memberRow(member, channel) {
       false, false, disabled, () => openMoveDialog(member, channel)),
     quickAction("hangup", member.name + " aus dem Talk trennen",
       false, true, disabled, () => {
-        if (!state.prefs.confirmDisconnect || confirm(member.name + " wirklich aus dem Talk trennen?")) {
-          runAction("disconnect", member.id);
-        }
+        if (state.prefs.confirmDisconnect) confirmDisconnect(member);
+        else runAction("disconnect", member.id);
       })
   );
   row.append(actions);
@@ -776,6 +809,60 @@ for (const id of ["navVoice", "mobileVoice"]) $(id).addEventListener("click", ()
 for (const id of ["navInsights", "mobileInsights"]) $(id).addEventListener("click", () => showTab("insights"));
 for (const id of ["navSettings", "mobileSettings"]) $(id).addEventListener("click", () => showTab("settings"));
 
+$("soundboardSource").addEventListener("change", () => {
+  state.soundboard.sourceId = String($("soundboardSource").value);
+  state.soundboard.sounds = [];
+  state.soundboard.loaded = false;
+  loadSoundboard();
+});
+$("createChannelOpen").addEventListener("click", () => {
+  $("createChannelName").value = "";
+  $("createChannelLimit").value = "0";
+  text("createChannelError", "");
+  $("createChannelDialog").showModal();
+  $("createChannelName").focus();
+});
+$("createChannelCancel").addEventListener("click", () => $("createChannelDialog").close());
+$("createChannelForm").addEventListener("submit", async event => {
+  event.preventDefault();
+  if (!state.loggedIn || state.creatingChannel) return;
+  const name = $("createChannelName").value.trim();
+  const userLimit = Number($("createChannelLimit").value);
+  if (!name || name.length > 60 || !Number.isSafeInteger(userLimit) ||
+      userLimit < 0 || userLimit > 99) {
+    text("createChannelError", "Name oder Limit ungültig.");
+    return;
+  }
+  state.creatingChannel = true;
+  $("createChannelSubmit").disabled = true;
+  text("createChannelError", "");
+  try {
+    const result = await request("/api/voice", {
+      method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({action: "create_channel", name, user_limit: userLimit})
+    });
+    $("createChannelDialog").close();
+    toast("Kanal erstellt: " + (result.channel?.name || name));
+    await refresh();
+  } catch (error) {
+    text("createChannelError", error.message);
+  } finally {
+    state.creatingChannel = false;
+    $("createChannelSubmit").disabled = false;
+  }
+});
+$("disconnectCancel").addEventListener("click", () => {
+  state.disconnectMember = null;
+  $("disconnectDialog").close();
+});
+$("disconnectForm").addEventListener("submit", event => {
+  event.preventDefault();
+  const memberId = state.disconnectMember;
+  state.disconnectMember = null;
+  $("disconnectDialog").close();
+  if (memberId) runAction("disconnect", memberId);
+});
+
 $("soundboardChannel").addEventListener("change", () => {
   state.soundboard.channelId = $("soundboardChannel").value;
   renderSoundboard();
@@ -825,7 +912,7 @@ $("logout").addEventListener("click", async () => {
   state.channels = [];
   state.observed.clear();
   state.guild = null;
-  state.soundboard = {sounds: [], loading: false, loaded: false, playing: false, channelId: "", botChannelId: null};
+  state.soundboard = {sounds: [], loading: false, loaded: false, playing: false, channelId: "", botChannelId: null, sourceId: ""};
   text("soundboardStatus", "Bitte anmelden, um das Soundboard zu sehen.");
   renderSoundboard();
   connected(false);
