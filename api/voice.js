@@ -75,11 +75,17 @@ export default async function handler(req,res) {
   }
   if (req.method === "GET" && req.query?.view === "sounds") {
     const source = req.query?.source;
-    if (source && source !== "default" && !snowflake.test(String(source))) {
+    if (typeof source !== "undefined" && source !== "default" && source !== "all" && !snowflake.test(String(source))) {
       return json(res,400,{error:"Ungültiger Soundboard-Server."});
+    }
+    const cursor = req.query?.cursor;
+    if (typeof cursor !== "undefined" && (source !== "all" ||
+        typeof cursor !== "string" || !/^(0|[1-9]\d{0,3})$/.test(cursor) || Number(cursor) > 5000)) {
+      return json(res,400,{error:"Ungültiger Soundboard-Cursor."});
     }
     const query = new URLSearchParams();
     if (source) query.set("source_guild_id", String(source));
+    if (typeof cursor !== "undefined") query.set("cursor",cursor);
     if (req.query?.refresh === "1") query.set("refresh", "true");
     path += "/sounds" + (query.size ? "?" + query.toString() : "");
   }
