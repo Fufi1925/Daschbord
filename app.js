@@ -10,9 +10,28 @@ const ICON = Object.freeze({
   hangup: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M3 14v-2.5C7.2 8.3 16.8 8.3 21 11.5V14a2 2 0 0 1-2 2h-2a1 1 0 0 1-1-1v-2.5a15 15 0 0 0-8 0V15a1 1 0 0 1-1 1H5a2 2 0 0 1-2-2Z"/></svg>'
 });
 
+const DEFAULT_PREFS = Object.freeze({
+  autoRefresh: true, interval: 4, showBots: true, showEmpty: true,
+  showTimes: true, compact: false, confirmDisconnect: false
+});
+const PREF_KEY = "cloudtix.voice.prefs.v1";
+function restorePreferences() {
+  let saved = {};
+  try {
+    if (typeof localStorage !== "undefined") saved = JSON.parse(localStorage.getItem(PREF_KEY) || "{}");
+  } catch { /* Browser storage disabled; use safe defaults. */ }
+  if (!saved || typeof saved !== "object" || Array.isArray(saved)) saved = {};
+  const prefs = {...DEFAULT_PREFS};
+  for (const key of ["autoRefresh", "showBots", "showEmpty", "showTimes", "compact", "confirmDisconnect"]) {
+    if (typeof saved[key] === "boolean") prefs[key] = saved[key];
+  }
+  if ([4, 8, 15, 30].includes(saved.interval)) prefs.interval = saved.interval;
+  return prefs;
+}
 const state = {
   channels: [], guild: null, loggedIn: false, refreshing: false,
-  pending: new Set(), drag: null, toastTimer: null, activeTab: "voice"
+  pending: new Set(), drag: null, toastTimer: null, activeTab: "voice",
+  observed: new Map(), prefs: restorePreferences(), lastRefreshAt: 0, lastUpdated: null
 };
 
 function el(tag, klass, value) {
@@ -85,6 +104,8 @@ function loginScreen(show) {
 }
 function connected(ok) {
   $("insightDot").classList.toggle("connected", ok);
+  $("overviewDot").classList.toggle("connected", ok);
+  text("settingsConnection", ok ? "Live verbunden" : "Offline");
   text("connection", ok ? "Verbunden" : "Offline");
   text("topConnection", ok ? "Live verbunden" : "Offline");
   text("bridgeLabel", ok ? "Discord synchronisiert" : "Nicht verbunden");
@@ -109,6 +130,22 @@ function joinedAt(member) {
   const ms = Number(member?.joined_at_ms);
   return Number.isFinite(ms) && ms > 1577836800000 && ms <= Date.now() + 60000 ? ms : null;
 }
+function memberStart(member, channel) {
+  const serverStart = joinedAt(member);
+  if (serverStart) return {start: serverStart, source: member.duration_source || "bot"};
+  const observed = state.observed.get(String(channel.id) + ":" + String(member.id));
+  return observed ? {start: observed, source: "dashboard"} : {start: null, source: "unknown"};
+}
+function observeMissingStarts() {
+  const active = new Set();
+  const now = Date.now();
+  for (const channel of state.channels) for (const member of channel.members) {
+    const key = String(channel.id) + ":" + String(member.id);
+    active.add(key);
+    if (!joinedAt(member) && !state.observed.has(key)) state.observed.set(key, now);
+  }
+  for (const key of state.observed.keys()) if (!active.has(key)) state.observed.delete(key);
+}
 function elapsedText(start, now = Date.now()) {
   if (!start) return "—";
   const seconds = Math.max(0, Math.floor((now - start) / 1000));
@@ -118,8 +155,7 @@ function elapsedText(start, now = Date.now()) {
   const minutes = Math.floor(seconds / 60) % 60;
   const secs = seconds % 60;
   if (days) return days + "T " + pad(hours) + ":" + pad(minutes) + ":" + pad(secs);
-  if (seconds >= 3600) return pad(hours) + ":" + pad(minutes) + ":" + pad(secs);
-  return pad(Math.floor(seconds / 60)) + ":" + pad(secs);
+  return pad(hours) + ":" + pad(minutes) + ":" + pad(secs);
 }
 function tickDurations() {
   const now = Date.now();
@@ -128,27 +164,30 @@ function tickDurations() {
     node.textContent = elapsedText(started, now);
   }
   const starts = state.channels.flatMap(channel => channel.members.filter(member => !member.bot)
-    .map(joinedAt)).filter(Boolean);
+    .map(member => memberStart(member, channel).start)).filter(Boolean);
   text("insightLongest", starts.length ? elapsedText(Math.min(...starts), now) : "—");
   const total = starts.reduce((sum, start) => sum + Math.max(0, now - start), 0);
   text("insightCumulative", starts.length ? elapsedText(now - total, now) : "—");
 }
 function showTab(next) {
   cancelDrag();
-  const insights = next === "insights";
-  state.activeTab = insights ? "insights" : "voice";
-  $("voiceView").hidden = insights;
-  $("insightsView").hidden = !insights;
+  const target = ["voice", "insights", "settings"].includes(next) ? next : "voice";
+  state.activeTab = target;
+  $("voiceView").hidden = target !== "voice";
+  $("insightsView").hidden = target !== "insights";
+  $("settingsView").hidden = target !== "settings";
   for (const [id, selected] of [
-    ["navVoice", !insights], ["mobileVoice", !insights],
-    ["navInsights", insights], ["mobileInsights", insights]
+    ["navVoice", target === "voice"], ["mobileVoice", target === "voice"],
+    ["navInsights", target === "insights"], ["mobileInsights", target === "insights"],
+    ["navSettings", target === "settings"], ["mobileSettings", target === "settings"]
   ]) {
     const button = $(id);
     button.classList.toggle("active", selected);
     if (selected) button.setAttribute("aria-current", "page");
     else button.removeAttribute("aria-current");
   }
-  if (insights) renderInsights();
+  if (target === "insights") renderInsights();
+  if (target === "settings") renderSettings();
 }
 function insightEntry(label, sub, count, max) {
   const entry = el("div", "insight-entry");
@@ -188,6 +227,10 @@ function renderInsights() {
     ? "Voice-Stats / Live-Erfassung"
     : humans.some(m => joinedAt(m)) ? "Seit erster Live-Erfassung" : "Keine Laufzeitdaten";
   text("insightBasis", source);
+  text("overviewGuild", state.guild?.name || "Dein Sprachserver");
+  text("overviewOccupancy", occupied.length + "/" + channels.length);
+  text("overviewSummary", humans.length + " Mitglieder in " + occupied.length + " aktiven Talks");
+  text("overviewSync", state.lastUpdated ? "Aktualisiert " + state.lastUpdated : "Noch keine Synchronisierung");
 
   const occupancyRoot = $("insightChannels");
   const occupancyFragment = document.createDocumentFragment();
@@ -203,7 +246,7 @@ function renderInsights() {
   occupancyRoot.replaceChildren(occupancyFragment);
 
   const ranking = channels.flatMap(ch => ch.members.filter(member => !member.bot)
-    .map(member => ({member, channel: ch, start: joinedAt(member)})))
+    .map(member => ({member, channel: ch, start: memberStart(member, ch).start})))
     .sort((a,b) => (a.start === null) - (b.start === null) ||
       (a.start ?? Infinity) - (b.start ?? Infinity) ||
       a.member.name.localeCompare(b.member.name, "de"));
@@ -216,8 +259,8 @@ function renderInsights() {
     label.append(el("span", "label-main", item.member.name), el("span", "label-sub", item.channel.name));
     row.append(label);
     const duration = el("time", "row-meta", "—");
-    duration.title = item.member.duration_source === "voice_stats"
-      ? "Seit Voice-Stats-Beobachtung" : "Seit erster Live-Beobachtung";
+    duration.title = memberStart(item.member, item.channel).source === "voice_stats"
+      ? "Seit Voice-Stats-Beobachtung" : "Beobachtungszeit – nicht der ursprüngliche Discord-Beitritt";
     if (item.start) duration.dataset.joinedAt = String(item.start);
     row.append(duration);
     rankingFragment.append(row);
@@ -252,14 +295,17 @@ function memberRow(member, channel) {
   const sub = el("span", "member-presence");
   sub.append(el("span", "online-dot"));
   const elapsed = el("time", "member-time", "—");
-  const started = joinedAt(member);
-  if (started) elapsed.dataset.joinedAt = String(started);
-  else elapsed.classList.add("unknown-time");
-  elapsed.title = member.duration_source === "voice_stats"
+  const observation = memberStart(member, channel);
+  if (state.prefs.showTimes && observation.start) {
+    elapsed.dataset.joinedAt = String(observation.start);
+    elapsed.textContent = elapsedText(observation.start);
+  } else elapsed.classList.add("unknown-time");
+  elapsed.title = observation.source === "voice_stats"
     ? "Live-Zeit aus aktivierter Voice-Stats-Erfassung"
-    : "Live-Zeit seit erster Beobachtung, nicht die ursprüngliche Discord-Beitrittszeit";
+    : observation.source === "dashboard" ? "Zeit seit erster Anzeige in diesem Browser, nicht seit Discord-Beitritt"
+    : "Live-Zeit seit Bot-Beobachtung, nicht die ursprüngliche Discord-Beitrittszeit";
   elapsed.setAttribute("aria-label", "Talkdauer");
-  sub.append(elapsed);
+  if (state.prefs.showTimes) sub.append(elapsed);
   names.append(el("span", "member-name", member.name || "Unbekannt"), sub);
   handle.append(names);
   handle.addEventListener("pointerdown", event => beginDrag(event, handle, member, channel));
@@ -285,7 +331,11 @@ function memberRow(member, channel) {
       deafened ? "Server-Deafen aufheben" : "Server-Deafen aktivieren",
       deafened, false, disabled, () => runAction(deafened ? "undeafen" : "deafen", member.id)),
     quickAction("hangup", member.name + " aus dem Talk trennen",
-      false, true, disabled, () => runAction("disconnect", member.id))
+      false, true, disabled, () => {
+        if (!state.prefs.confirmDisconnect || confirm(member.name + " wirklich aus dem Talk trennen?")) {
+          runAction("disconnect", member.id);
+        }
+      })
   );
   row.append(actions);
   return row;
@@ -301,14 +351,15 @@ function render() {
 
   const search = $("memberSearch").value.trim().toLocaleLowerCase("de");
   const selectedSort = $("channelSort").value;
-  const visibleChannels = state.channels.filter(ch => !search ||
-    ch.name.toLocaleLowerCase("de").includes(search) ||
+  const visibleChannels = state.channels.filter(ch =>
+    (state.prefs.showEmpty || ch.members.length > 0) &&
+    (!search || ch.name.toLocaleLowerCase("de").includes(search) ||
     ch.members.some(member => (member.name || "").toLocaleLowerCase("de").includes(search) ||
-      (member.username || "").toLocaleLowerCase("de").includes(search)));
+      (member.username || "").toLocaleLowerCase("de").includes(search))));
   if (selectedSort === "activity") visibleChannels.sort((a,b) => b.members.length - a.members.length);
   if (selectedSort === "name") visibleChannels.sort((a,b) => a.name.localeCompare(b.name, "de"));
   if (selectedSort === "duration") visibleChannels.sort((a,b) => {
-    const oldest = ch => Math.min(...ch.members.map(joinedAt).filter(Boolean), Infinity);
+    const oldest = ch => Math.min(...ch.members.map(m => memberStart(m, ch).start).filter(Boolean), Infinity);
     return oldest(a) - oldest(b);
   });
   for (const channel of visibleChannels) {
@@ -323,9 +374,9 @@ function render() {
       el("small", "", channel.category || "Sprachkanal"));
     ident.append(voiceIcon, info);
     const amount = el("span", "channel-count", channel.members.length + " im Talk");
-    const oldest = Math.min(...channel.members.map(joinedAt).filter(Boolean), Infinity);
-    if (Number.isFinite(oldest)) {
-      const since = el("time", "channel-live-time", "—");
+    const oldest = Math.min(...channel.members.map(m => memberStart(m, channel).start).filter(Boolean), Infinity);
+    if (state.prefs.showTimes && Number.isFinite(oldest)) {
+      const since = el("time", "channel-live-time", elapsedText(oldest));
       since.dataset.joinedAt = String(oldest);
       since.title = "Älteste aktuell beobachtete Verbindung in diesem Kanal";
       info.append(since);
@@ -334,7 +385,7 @@ function render() {
     card.append(head);
     const members = el("div", "member-list");
     if (!channel.members.length) members.append(el("div", "empty-channel", "Hier ist gerade niemand im Talk."));
-    for (const member of channel.members) members.append(memberRow(member, channel));
+    for (const member of channel.members) if (state.prefs.showBots || !member.bot) members.append(memberRow(member, channel));
     card.append(members);
     fragment.append(card);
   }
@@ -473,15 +524,19 @@ function cancelDrag() {
 async function refresh() {
   if (!state.loggedIn || state.refreshing || state.drag || state.pending.size) return;
   state.refreshing = true;
+  state.lastRefreshAt = Date.now();
   if (!state.channels.length) loading();
   try {
     const result = await request("/api/voice");
     if (!Array.isArray(result.channels)) throw new Error("Bot-Antwort ohne Sprachkanäle.");
     if (state.drag || state.pending.size) return; // A drag has started since fetch began.
     state.channels = result.channels.filter(c => c && Array.isArray(c.members));
+    observeMissingStarts();
     state.guild = result.guild || null;
     const syncTime = new Date().toLocaleTimeString("de-DE", {hour: "2-digit", minute: "2-digit", second: "2-digit"});
     text("updated", "Stand " + syncTime);
+    state.lastUpdated = syncTime;
+    text("settingsUpdated", syncTime);
     text("insightUpdated", syncTime);
     connected(true);
     notice("");
@@ -514,11 +569,13 @@ async function begin() {
     text("authError", "Website-Backend nicht erreichbar.");
   }
   setInterval(() => {
-    if (state.loggedIn && !document.hidden) refresh();
-  }, 4000);
+    if (state.loggedIn && !document.hidden && state.prefs.autoRefresh &&
+        Date.now() - state.lastRefreshAt >= state.prefs.interval * 1000) refresh();
+  }, 1000);
 }
 for (const id of ["navVoice", "mobileVoice"]) $(id).addEventListener("click", () => showTab("voice"));
 for (const id of ["navInsights", "mobileInsights"]) $(id).addEventListener("click", () => showTab("insights"));
+for (const id of ["navSettings", "mobileSettings"]) $(id).addEventListener("click", () => showTab("settings"));
 $("memberSearch").addEventListener("input", render);
 $("channelSort").addEventListener("change", render);
 // Update running clocks every second, independent of the four-second API refresh.
@@ -547,6 +604,7 @@ $("logout").addEventListener("click", async () => {
   await request("/api/auth", {method: "DELETE"}).catch(() => {});
   state.loggedIn = false;
   state.channels = [];
+  state.observed.clear();
   state.guild = null;
   connected(false);
   render();
