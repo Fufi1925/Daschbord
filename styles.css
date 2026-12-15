@@ -671,3 +671,66 @@ button.nav.active{background:#34353d}
 .channel-settings-error:empty{display:none}
 @media(max-width:420px){.channel-settings-content{padding:14px}.channel-settings-section{padding:13px}.channel-limit-controls{gap:8px}.channel-unlimited{min-width:105px;padding:9px 6px}.channel-range-markers{margin-right:111px}.channel-head-tools{gap:4px}.channel-more{width:27px;height:28px}}
 @media(prefers-reduced-motion:reduce){.member-state-icons.voice-state-in,.member-state-icons.voice-state-out,.member-row.voice-status-changed .member-action.active,.channel-settings-dialog{animation:none!important}}
+
+/* Voice control: one glyph, one state, restrained motion. */
+:root{--voice-surface:#1b1c20;--voice-line:#34363d;--voice-muted:#a5a8b2;--voice-off:#ff626b;--voice-ease:cubic-bezier(.2,.8,.2,1)}
+.member-action.audio-action{background:transparent;border-color:transparent;color:#c6c9d1;box-shadow:none}
+.member-action.audio-action:hover:not(:disabled){background:#303238;border-color:#3d4048;color:#f2f3f5;transform:none}
+.member-action.audio-action.active,.member-action.audio-action.active:hover:not(:disabled){background:transparent;border-color:transparent;color:var(--voice-off);box-shadow:none}
+.audio-icon{overflow:visible;transform-origin:center}
+.audio-icon .audio-slash,.audio-icon .audio-slash-halo{stroke-dasharray:1;stroke-dashoffset:1}
+.audio-icon .audio-slash-halo{stroke:var(--voice-surface);stroke-width:4;stroke-linecap:round}
+.member-action .audio-slash-halo{stroke:#1b1c20}
+.audio-icon.audio-off .audio-slash,.audio-icon.audio-off .audio-slash-halo{stroke-dashoffset:0}
+.audio-icon.audio-muting .audio-slash,.audio-icon.audio-muting .audio-slash-halo{animation:voice-slash-in 190ms var(--voice-ease) both}
+.audio-icon.audio-unmuting .audio-slash,.audio-icon.audio-unmuting .audio-slash-halo{animation:voice-slash-out 190ms var(--voice-ease) both}
+.audio-icon.audio-muting,.audio-icon.audio-unmuting{animation:voice-icon-shake 210ms 190ms var(--voice-ease) both}
+.audio-icon.audio-muting{color:var(--voice-off)}
+@keyframes voice-slash-in{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}
+@keyframes voice-slash-out{from{stroke-dashoffset:0}to{stroke-dashoffset:1}}
+@keyframes voice-icon-shake{0%,100%{transform:rotate(0)}22%{transform:rotate(-11deg)}44%{transform:rotate(9deg)}66%{transform:rotate(-5deg)}83%{transform:rotate(3deg)}}
+.member-state-icon.voice-state-exit{animation:voice-state-collapse 130ms 400ms ease both;overflow:hidden;pointer-events:none}
+@keyframes voice-state-collapse{from{opacity:1;max-width:18px}to{opacity:0;max-width:0;padding:0;margin:0}}
+.member-state-icons{gap:4px}
+.member-row.voice-status-changed .member-action.active{animation:none}
+.channel-more{width:36px;height:36px;border:1px solid transparent;background:transparent;color:#9da0aa;border-radius:8px}
+.channel-more svg{width:19px;height:19px}
+.channel-more:hover,.channel-more:focus-visible{background:#2b2d32;border-color:#3b3d44;color:#f3f4f5;transform:none}
+.channel-more:active{transform:scale(.94)}
+.channel-head-tools{gap:5px}
+.channel-count{font-variant-numeric:tabular-nums}
+.channel-status-display.has-status{color:#b7bac4}
+.channel-settings-dialog{width:min(480px,calc(100vw - 24px));max-height:calc(100dvh - 24px);background:#1b1c20;border:1px solid #383a41;border-radius:13px;box-shadow:0 20px 70px #0009}
+.channel-settings-dialog::backdrop{background:#090a0cb0;backdrop-filter:none}
+.channel-settings-content{padding:0}
+.channel-settings-header{padding:21px 22px 17px;border-bottom:1px solid #34363d;align-items:center}
+.channel-settings-header h2{font-size:20px;overflow-wrap:anywhere}
+.channel-settings-header p{color:#a5a8b2;font-size:12px;margin-top:4px}
+.channel-settings-kicker{display:none}
+.channel-settings-close{border:0;background:transparent;color:#b6b9c3;font-size:24px;width:40px;height:40px;border-radius:8px}
+.channel-settings-close:hover{background:#303238;color:white}
+.channel-settings-section{margin:0;padding:20px 22px;border:0;border-bottom:1px solid #34363d;border-radius:0;background:transparent}
+.channel-settings-section:last-of-type{border-bottom:0}
+.channel-setting-title h3{font-size:15px;font-weight:650;color:#f1f2f4}
+.channel-setting-title p{font-size:12px;color:#a5a8b2;margin-top:4px}
+.channel-limit-preview{background:#27292e;color:#e4e5e8;font-size:12px;border:1px solid #3b3d43;border-radius:6px}
+.channel-limit-controls{margin-top:18px}
+.channel-unlimited{background:#26282d;border-color:#41434a;border-radius:7px;min-height:40px}
+.channel-unlimited[aria-pressed=true]{background:#35373e;border-color:#72757f;color:#fff}
+.channel-limit-controls input[type=range]{background:linear-gradient(to right,#bfc2cb var(--range-progress,25%),#44464d var(--range-progress,25%))}
+.channel-limit-controls input[type=range]::-webkit-slider-thumb{background:#e8e9ec;border-color:#e8e9ec;box-shadow:0 2px 5px #0005}
+.channel-limit-controls input[type=range]::-moz-range-thumb{background:#e8e9ec;border-color:#e8e9ec}
+.channel-setting-primary,.channel-setting-secondary{min-height:40px;border-radius:7px;font-weight:650}
+.channel-setting-primary{color:#18191c;background:#ededf0;border-color:#ededf0}
+.channel-setting-primary:hover:not(:disabled){background:white;border-color:white}
+.channel-setting-secondary{background:transparent;border-color:#41434a;color:#c4c6ce}
+.channel-setting-secondary:hover:not(:disabled){background:#303238}
+.channel-status-current{color:#c1c4cc!important}
+#channelStatusInput{background:#151619;border-color:#3e4047;border-radius:7px;font-size:14px}
+.channel-settings-error:not(:empty){padding:0 22px 18px;margin:0}
+.toast.sound{display:flex;align-items:center;gap:10px;background:#222428;border-color:#3c3f46;color:#f1f2f5}
+.toast.sound .soundboard-custom-emoji{width:26px;height:26px;object-fit:contain;flex-shrink:0}
+.toast.sound .soundboard-emoji{font-size:23px;min-height:0;line-height:1}
+.toast.sound:empty{display:none}
+@media(max-width:420px){.channel-settings-header,.channel-settings-section{padding:16px}.channel-more{width:36px;height:36px}.channel-status-actions{flex-wrap:wrap}.channel-limit-controls{gap:10px}.channel-range-markers{margin-right:112px}}
+@media(prefers-reduced-motion:reduce){.audio-icon,.audio-icon .audio-slash,.audio-icon .audio-slash-halo,.member-state-icon.voice-state-exit{animation:none!important;transition:none!important}.member-state-icon.voice-state-exit{display:none!important}}
