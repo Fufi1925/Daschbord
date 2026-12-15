@@ -1078,18 +1078,19 @@ function renderSoundboard() {
       if (!validSoundSource(sourceId)) continue;
       const active = isFavorite(sound, sourceId);
       const card = el("article", "soundboard-card");
-      const play = el("button", "soundboard-tile");
-      play.type = "button";
+      const canPlay=hasPermission("play_sound");
+      const play = el(canPlay?"button":"div", "soundboard-tile"+(canPlay?"":" soundboard-readonly"));
+      if(canPlay)play.type = "button";
       const serverName = board.sources.find(s => String(s.id) === sourceId)?.name ||
         sound.source_name || "";
       play.title = "„" + sound.name + "“" + (serverName ? " · " + serverName : "");
-      play.setAttribute("aria-label", sound.name + " abspielen");
-      play.disabled = board.playing || !board.channelId;
+      play.setAttribute("aria-label", canPlay?sound.name+" abspielen":sound.name);
+      if(canPlay)play.disabled = board.playing || !board.channelId;
       const symbol = soundboardSymbol(sound);
       if (symbol) play.append(symbol);
       play.append(el("span", "soundboard-name", sound.name));
       if (state.prefs.showSourceLabels && serverName) play.append(el("span", "soundboard-source-name", serverName));
-      play.addEventListener("click", () => playSound({...sound, source_guild_id: sourceId}, play));
+      if(canPlay)play.addEventListener("click", () => playSound({...sound, source_guild_id: sourceId}, play));
       const star = el("button", "soundboard-star" + (active ? " active" : ""), active ? "★" : "☆");
       star.type = "button";
       star.title = active ? "Aus Favoriten entfernen" : "Zu Favoriten hinzufügen";
@@ -1209,7 +1210,7 @@ function switchSoundboardView(next) {
 }
 async function playSound(sound, tile = null) {
   const board = state.soundboard;
-  if (!state.loggedIn || board.playing || !board.channelId) return;
+  if (!hasPermission("play_sound") || board.playing || !board.channelId) return;
   const source = String(sound.source_guild_id || board.sourceId || "");
   if (!validSoundSource(source)) return toast("Sound-Server nicht gefunden.", true);
   // Animate only this tile; rebuilding the entire sound grid causes an unwanted flicker.
@@ -1255,6 +1256,7 @@ function syncChannelLimit() {
     (100 * (number - 1) / 98) + "%");
 }
 function openChannelSettings(channel) {
+  if(!hasPermission("channel_limit")&&!hasPermission("channel_status"))return;
   state.channelSettingsId = String(channel.id);
   text("channelSettingsTitle", channel.name);
   text("channelCurrentLimit", channel.user_limit
@@ -1272,7 +1274,7 @@ function openChannelSettings(channel) {
   $("channelSettingsClose").focus();
 }
 async function saveChannelSettings(action) {
-  if (state.channelSettingsBusy) return;
+  if (!Object.hasOwn(ACCESS_ACTIONS,action)||!hasPermission(ACCESS_ACTIONS[action])||state.channelSettingsBusy) return;
   const channel = currentChannelSettings();
   if (!channel) return;
   const data = {action, channel_id: String(channel.id)};
@@ -1949,6 +1951,7 @@ $("channelStatusSave").addEventListener("click", () => void saveChannelSettings(
 $("channelStatusClear").addEventListener("click", () => void saveChannelSettings("clear_status"));
 
 $("createChannelOpen").addEventListener("click", () => {
+  if(!hasPermission("create_channel"))return;
   $("createChannelName").value = "";
   $("createChannelLimit").value = "0";
   text("createChannelError", "");
@@ -1958,7 +1961,7 @@ $("createChannelOpen").addEventListener("click", () => {
 $("createChannelCancel").addEventListener("click", () => $("createChannelDialog").close());
 $("createChannelForm").addEventListener("submit", async event => {
   event.preventDefault();
-  if (!state.loggedIn || state.creatingChannel) return;
+  if (!hasPermission("create_channel") || state.creatingChannel) return;
   const name = $("createChannelName").value.trim();
   const userLimit = Number($("createChannelLimit").value);
   if (!name || name.length > 60 || !Number.isSafeInteger(userLimit) ||
@@ -2026,33 +2029,9 @@ $("channelSort").addEventListener("change", render);
 setInterval(() => { if (state.loggedIn && !document.hidden) tickDurations(); }, 1000);
 
 $("logout").addEventListener("click", async () => {
-  cancelDrag();
-  try{await request("/api/auth", {method: "DELETE"});}catch(e){toast(e.message,true);return;}
-  state.loggedIn = false;
-  state.access=null;
-  state.voiceError = "";
-  state.refreshFailures = 0;
-  state.refreshBackoffUntil = 0;
-  state.voiceSeen = false;
-  stopVoiceMotion();
-  state.channels = [];
-  state.observed.clear();
-  state.guild = null;
-  state.analytics = {guildId:"",points:[],range:"1h",metric:"people",storageOK:true,chartSignature:"",liveSignature:""};
-  $("analyticsRange").value="1h";$("analyticsMetric").value="people";
-  state.soundboard = {
-    sources: [], sourcesLoaded: false, sourcesLoading: false, sourceError: "",
-    sounds: [], loading: false, loaded: false, error: "", playing: false,
-    channelId: "", botChannelId: null, sourceId: "", view: "favorites",
-    favorites: restoreFavorites(), requestVersion: 0, visibleLimit: 160,
-    scannedSources: 0, totalSources: 0, unavailableSources: 0
-  };
-  text("soundboardStatus", "Bitte anmelden, um das Soundboard zu sehen.");
-  renderSoundboard();
-  connected(false);
-  render();
-  loginScreen(true);
-  checkInitialSession();
+  cancelDrag();$("logout").disabled=true;
+  try {await request("/api/auth",{method:"DELETE"});state.loggedIn=false;loginScreen(true);location.reload();}
+  catch(e){toast(e.message,true);$("logout").disabled=false;}
 });
 $("refresh").addEventListener("click", () => refresh());
 document.addEventListener("visibilitychange", () => {
