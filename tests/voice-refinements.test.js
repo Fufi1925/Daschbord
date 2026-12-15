@@ -50,5 +50,5 @@ test("notifications have no thick stripe or backdrop blur, but slide animation r
  assert.match(css,/\.toast\.sound\{[^}]*background:/);
  assert.match(css,/\.drag-ghost,\.move-dialog::backdrop\{backdrop-filter:none/);
  assert.match(css,/prefers-reduced-motion:reduce/);
- assert.match(html,/voice-motion-12/);
+ assert.match(html,/voice-settings-13/);
 });
