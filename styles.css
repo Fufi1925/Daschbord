@@ -481,3 +481,12 @@ button.nav.active{background:#34353d}
  #voiceView .soundboard-controls select{max-width:100%}
  #voiceView .soundboard-source-name{font-size:8px}
 }
+
+/* Live Discord voice-state indicators shown beside the participant name. */
+.member-name-line{display:flex;align-items:center;gap:6px;min-width:0;max-width:100%}
+.member-name-line .member-name{min-width:0;flex:0 1 auto}
+.member-state-icons{display:inline-flex;align-items:center;gap:4px;flex-shrink:0}
+.member-state-icon{display:inline-flex;align-items:center;justify-content:center;color:#ecad74}
+.member-state-icon.server-state{color:#ff6874}
+.member-state-icon svg{height:14px;width:14px}
+@media(max-width:370px){.member-name-line{gap:4px}.member-state-icons{gap:2px}.member-state-icon svg{height:13px;width:13px}}

@@ -735,6 +735,46 @@ function confirmDisconnect(member) {
   $("disconnectDialog").showModal();
 }
 
+
+/** Voice-state badges are read-only; moderation actions remain separate controls. */
+function memberVoiceStatuses(member) {
+  const selfMute = member.self_muted === true;
+  const selfDeaf = member.self_deafened === true;
+  const serverMute = member.server_muted === true;
+  const serverDeaf = member.server_deafened === true;
+  const statuses = [];
+  if (selfMute || selfDeaf || serverMute || serverDeaf) {
+    const labels = [];
+    if (selfMute) labels.push("Mikrofon selbst stummgeschaltet");
+    if (selfDeaf) labels.push("Mikrofon durch Selbst-Taubstellung deaktiviert");
+    if (serverMute) labels.push("Serverseitig stummgeschaltet");
+    if (serverDeaf) labels.push("Mikrofon durch Server-Taubstellung deaktiviert");
+    statuses.push({icon: "microphoneOff", label: labels.join(" · "), server: serverMute || serverDeaf});
+  }
+  if (selfDeaf || serverDeaf) {
+    const labels = [];
+    if (selfDeaf) labels.push("Selbst taubgestellt");
+    if (serverDeaf) labels.push("Serverseitig taubgestellt");
+    statuses.push({icon: "headphonesOff", label: labels.join(" · "), server: serverDeaf});
+  }
+  return statuses;
+}
+
+function memberStatusIcons(member) {
+  const statuses = memberVoiceStatuses(member);
+  if (!statuses.length) return null;
+  const group = el("span", "member-state-icons");
+  group.setAttribute("aria-label", statuses.map(status => status.label).join("; "));
+  for (const status of statuses) {
+    const icon = el("span", "member-state-icon" + (status.server ? " server-state" : ""));
+    icon.title = status.label;
+    icon.setAttribute("aria-hidden", "true");
+    icon.innerHTML = ICON[status.icon];
+    group.append(icon);
+  }
+  return group;
+}
+
 function memberRow(member, channel) {
   const row = el("div", "member-row" + (member.bot ? " is-bot" : "") +
     (state.pending.has(String(member.id)) ? " is-pending" : ""));
@@ -759,7 +799,11 @@ function memberRow(member, channel) {
     : "Live-Zeit seit Bot-Beobachtung, nicht die ursprüngliche Discord-Beitrittszeit";
   elapsed.setAttribute("aria-label", "Talkdauer");
   if (state.prefs.showTimes) sub.append(elapsed);
-  names.append(el("span", "member-name", member.name || "Unbekannt"), sub);
+  const nameLine = el("span", "member-name-line");
+  nameLine.append(el("span", "member-name", member.name || "Unbekannt"));
+  const statusIcons = memberStatusIcons(member);
+  if (statusIcons) nameLine.append(statusIcons);
+  names.append(nameLine, sub);
   handle.append(names);
   handle.addEventListener("pointerdown", event => beginDrag(event, handle, member, channel));
   handle.addEventListener("pointermove", dragMove);
