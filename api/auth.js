@@ -1,5 +1,5 @@
 import QRCode from "qrcode";
-import {randomInt} from "node:crypto";
+import {createHmac} from "node:crypto";
 import {checkOrigin,json} from "./_core.js";
 import {HOME,configured,origin,random,hash,equal,store,readJson,putJson,takeJson,getCookie,setCookie,tokenOK,grants,session,issue,logout,validId} from "./_access.js";
 const TTL=300;
@@ -9,6 +9,27 @@ function body(req){return req.body&&typeof req.body==="object"?req.body:{};}
 function oauthURL(state){
  const params=new URLSearchParams({client_id:process.env.VOICE_DISCORD_CLIENT_ID,redirect_uri:origin()+"/api/auth?op=callback",response_type:"code",scope:"identify",state,prompt:"consent"});
  return "https://discord.com/oauth2/authorize?"+params;
+}
+function displayCode(secret){
+ return String(100000+createHmac("sha256",secret).update("cloudtix:pair:display:v1").digest().readUInt32BE(0)%900000);
+}
+function pairCredentials(req){
+ const [id,secret,expiry]=getCookie(req,"ct_voice_pair").split(".");
+ if(!tokenOK(id)||!tokenOK(secret))return null;
+ return {id,secret,expiry:Number(expiry)||0};
+}
+async function loadPair(req){
+ const c=pairCredentials(req);
+ if(!c)return null;
+ const p=await readJson("pair",c.id);
+ if(!p||!equal(p.verifier,hash(c.secret)))return null;
+ return {...c,p};
+}
+async function pairDisplay(id,secret,expiry){
+ const code=displayCode(secret);
+ const url=origin()+"/pair.html?id="+id;
+ const qr=await QRCode.toDataURL(url,{errorCorrectionLevel:"M",margin:3,width:260,color:{dark:"#151619",light:"#ffffff"}});
+ return {status:"pending",qr,url,code,expiresIn:Math.min(TTL,Math.max(1,Math.ceil((expiry-Date.now())/1000)))};
 }
 async function startOAuth(res,pair){
  const state=random();await putJson("oauth",hash(state),{pair:pair||null});
@@ -39,13 +60,20 @@ export default async function handler(req,res){
   }
   if(!configured())return fail(res,503,"Discord-Anmeldung ist noch nicht eingerichtet.");
   if(req.method==="POST"&&!checkOrigin(req))return fail(res,403,"Ungültige Herkunft.");
+  // Read-only, cookie-bound status checks do not spend the login POST budget.
+  if(req.method==="GET"&&(op==="pair"||op==="poll")){
+   const existing=await loadPair(req);
+   if(!existing)return json(res,200,{status:"expired"});
+   const status=existing.p.status;
+   if(op==="poll"||status!=="pending")return json(res,200,{status});
+   if(existing.expiry<=Date.now()||!equal(existing.p.code,hash(displayCode(existing.secret))))return json(res,200,{status:"expired"});
+   return json(res,200,await pairDisplay(existing.id,existing.secret,existing.expiry));
+  }
   if(req.method==="POST"&&op==="pair"){
-   const id=random(),secret=random(),code=String(randomInt(100000,1000000));
-   await putJson("pair",id,{verifier:hash(secret),code:hash(code)});
-   setCookie(res,"ct_voice_pair",id+"."+secret,TTL);
-   const url=origin()+"/pair.html?id="+id;
-   const qr=await QRCode.toDataURL(url,{errorCorrectionLevel:"M",margin:3,width:260,color:{dark:"#151619",light:"#ffffff"}});
-   return json(res,200,{qr,url,code,expiresIn:TTL});
+   const id=random(),secret=random(),expiry=Date.now()+TTL*1000;
+   await putJson("pair",id,{verifier:hash(secret),code:hash(displayCode(secret))});
+   setCookie(res,"ct_voice_pair",id+"."+secret+"."+expiry,TTL);
+   return json(res,200,await pairDisplay(id,secret,expiry));
   }
   if(req.method==="POST"&&op==="authorize"){
    const {id,code}=body(req);
@@ -101,5 +129,9 @@ export default async function handler(req,res){
    await issue(res,done.user);return json(res,200,{status:"approved"});
   }
   return fail(res,405,"Methode nicht erlaubt.");
- }catch{return fail(res,503,"Anmeldung vorübergehend nicht verfügbar.");}
+ }catch(error){
+  // Do not log request data, cookies, OAuth codes or upstream error bodies.
+  console.warn("voice-auth",op||"session",error?.code||error?.name||"Error",Number(error?.backendStatus)||0);
+  return fail(res,503,"Anmeldung vorübergehend nicht verfügbar. Bitte erneut versuchen.");
+ }
 }
