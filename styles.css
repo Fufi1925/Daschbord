@@ -544,3 +544,73 @@ button.nav.active{background:#34353d}
 @media(max-width:600px){.toast{top:calc(env(safe-area-inset-top,0px) + 10px);right:10px;max-width:calc(100vw - 20px);font-size:11px}}
 @media(prefers-reduced-motion:reduce){.member-row.voice-member-enter,.member-row.voice-member-leave{animation:none!important}
   .member-row.voice-member-leave{display:none!important}.toast{will-change:auto;transform:none!important}}
+
+
+/* Motion refinement: join greeting, channel transfers and sound interactions. */
+.member-name-line{position:relative}
+.member-join-greeting{position:absolute;inset:0 auto auto 0;z-index:1;display:inline-flex;max-width:100%;
+  align-items:center;gap:5px;white-space:nowrap;overflow:hidden;pointer-events:none;
+  color:#c8e8d5;font-size:11px;font-weight:720;
+  animation:voice-join-greeting 2.6s ease both}
+.member-join-text{min-width:0;overflow:hidden;text-overflow:ellipsis}
+.member-join-wave{flex-shrink:0;transform-origin:70% 85%;
+  animation:voice-wave .5s ease-in-out 3}
+.voice-member-join .member-name{animation:voice-join-show-name 2.6s ease both}
+@keyframes voice-join-greeting{
+  0%{opacity:0;transform:translateX(8px)}
+  10%,57%{opacity:1;transform:translateX(0)}
+  75%,100%{opacity:0;transform:translateX(-8px)}
+}
+@keyframes voice-join-show-name{
+  0%,65%{opacity:0;transform:translateX(8px)}
+  84%,100%{opacity:1;transform:translateX(0)}
+}
+@keyframes voice-wave{
+  0%,100%{transform:rotate(0)}
+  30%{transform:rotate(28deg)}
+  65%{transform:rotate(-13deg)}
+}
+.member-row.voice-member-move{animation:voice-member-arrive .45s var(--motion-spring) both}
+.member-row.voice-member-move .member-name-line{transition:transform .3s var(--motion-spring)}
+/* Sound click animates just the tile; keep the grid, focus and surrounding content stable. */
+.soundboard-card .soundboard-tile{position:relative;isolation:isolate;overflow:hidden;will-change:transform}
+.soundboard-card .soundboard-tile.sound-activated{animation:sound-tap-bounce .64s var(--motion-spring) both;
+  border-color:#81b5a7;box-shadow:0 0 0 1px #63dab032 inset,0 10px 22px #0d1f1a55}
+.soundboard-card .soundboard-tile.sound-activated .soundboard-emoji,
+.soundboard-card .soundboard-tile.sound-activated .soundboard-custom-emoji{
+  animation:sound-emoji-pop .6s var(--motion-spring)}
+@keyframes sound-tap-bounce{
+  0%{transform:scale(1)}
+  18%{transform:scale(.94)}
+  55%{transform:scale(1.055)}
+  100%{transform:scale(1)}
+}
+@keyframes sound-emoji-pop{
+  0%{transform:scale(1) rotate(0)}
+  35%{transform:scale(1.23) rotate(-8deg)}
+  70%{transform:scale(1.08) rotate(5deg)}
+  100%{transform:scale(1) rotate(0)}
+}
+/* Cleaner compact toast: solid subtle surface, no colored side stripe or blur. */
+.toast,.toast.info,.toast.success,.toast.warning,.toast.danger,.toast.error,.toast.sound{
+  background:#25262c;color:#f2f3f6;border:1px solid #424650;border-radius:14px;
+  padding:13px 16px;backdrop-filter:none;-webkit-backdrop-filter:none;
+  box-shadow:0 14px 36px #0009,0 1px 6px #0003;letter-spacing:.05px
+}
+.toast::before{display:none!important}
+.toast.success{border-color:#397760;color:#c8f8e5}
+.toast.warning{border-color:#8b724a;color:#ffedcc}
+.toast.danger,.toast.error{border-color:#94525a;color:#ffd9df}
+.toast.sound{border-color:#4e756e;background:#252d2c;color:#e6f9f3}
+.drag-ghost,.move-dialog::backdrop{backdrop-filter:none;-webkit-backdrop-filter:none}
+.drag-ghost{transition:box-shadow .22s ease,background-color .2s ease}
+@media(prefers-reduced-motion:reduce){
+  .member-join-greeting{display:none}
+  .member-join-wave,.voice-member-join .member-name,
+  .member-row.voice-member-move,
+  .soundboard-card .soundboard-tile.sound-activated,
+  .soundboard-card .soundboard-tile.sound-activated .soundboard-emoji,
+  .soundboard-card .soundboard-tile.sound-activated .soundboard-custom-emoji{
+    animation:none!important;transition:none!important
+  }
+}

@@ -79,6 +79,7 @@ const state = {
   channels: [], guild: null, loggedIn: false, refreshing: false, voiceError: "",
   pending: new Set(), drag: null, toastTimer: null, activeTab: "voice",
   voiceSeen: false, voiceEntering: new Set(), voiceLeaving: new Set(),
+  voiceJoining: new Set(), voiceMoving: new Set(),
   observed: new Map(), prefs: restorePreferences(), lastRefreshAt: 0, lastUpdated: null,
   moveMember: null, disconnectMember: null, creatingChannel: false,
   soundboard: {
@@ -153,9 +154,9 @@ function loading() {
 }
 function toast(message, variant = "info") {
   const node = $("toast");
-  const kind = variant === true ? "error" : ["info", "success", "warning", "danger", "error"].includes(variant) ? variant : "info";
+  const kind = variant === true ? "error" : ["info", "success", "warning", "danger", "error", "sound"].includes(variant) ? variant : "info";
   node.textContent = message;
-  for (const name of ["info", "success", "warning", "danger", "error"]) {
+  for (const name of ["info", "success", "warning", "danger", "error", "sound"]) {
     node.classList.toggle(name, name === kind);
   }
   node.classList.remove("visible");
@@ -591,7 +592,7 @@ function renderSoundboard() {
       play.setAttribute("aria-label", sound.name + " abspielen");
       play.disabled = board.playing || !board.channelId;
       play.append(soundboardSymbol(sound), el("span", "soundboard-name", sound.name));
-      play.addEventListener("click", () => playSound({...sound, source_guild_id: sourceId}));
+      play.addEventListener("click", () => playSound({...sound, source_guild_id: sourceId}, play));
       const star = el("button", "soundboard-star" + (active ? " active" : ""), active ? "★" : "☆");
       star.type = "button";
       star.title = active ? "Aus Favoriten entfernen" : "Zu Favoriten hinzufügen";
@@ -709,14 +710,20 @@ function switchSoundboardView(next) {
   renderSoundboard();
   if (board.view === "browse" && !board.loaded && !board.loading) loadSoundboard();
 }
-async function playSound(sound) {
+async function playSound(sound, tile = null) {
   const board = state.soundboard;
   if (!state.loggedIn || board.playing || !board.channelId) return;
   const source = String(sound.source_guild_id || board.sourceId || "");
   if (!validSoundSource(source)) return toast("Sound-Server nicht gefunden.", true);
+  // Animate only this tile; rebuilding the entire sound grid causes an unwanted flicker.
   board.playing = true;
-  renderSoundboard();
-  text("soundboardStatus", "▶ " + sound.name);
+  if (tile) {
+    tile.classList.remove("sound-activated");
+    void tile.offsetWidth;
+    tile.classList.add("sound-activated");
+    tile.setAttribute("aria-busy", "true");
+  }
+  text("soundboardStatus", "💪 " + sound.name);
   try {
     const result = await request("/api/voice", {
       method: "POST",
@@ -726,13 +733,16 @@ async function playSound(sound) {
     });
     board.botChannelId = result.bot_channel_id || board.channelId;
     text("soundboardStatus", "");
-    toast("▶ " + sound.name);
+    toast("💪 " + sound.name, "sound");
   } catch (error) {
     text("soundboardStatus", error.message);
     toast(error.message, true);
   } finally {
     board.playing = false;
-    renderSoundboard();
+    if (tile) {
+      tile.removeAttribute("aria-busy");
+      setTimeout(() => tile.classList.remove("sound-activated"), 700);
+    }
   }
 }
 
@@ -795,11 +805,19 @@ function voiceMemberKeys(channels) {
 }
 function voiceMembershipChanges(previous, next, hasBaseline) {
   const entering = new Set(), leaving = new Set();
-  if (!hasBaseline) return {entering, leaving};
+  const joining = new Set(), moving = new Set();
+  if (!hasBaseline) return {entering, leaving, joining, moving};
   const oldKeys = voiceMemberKeys(previous), newKeys = voiceMemberKeys(next);
-  for (const key of newKeys) if (!oldKeys.has(key)) entering.add(key);
+  const alreadyHere = new Set(previous.flatMap(ch => (ch.members || []).map(m => String(m.id))));
+  for (const key of newKeys) {
+    if (oldKeys.has(key)) continue;
+    entering.add(key);
+    // Moving within this server is not a new join: don't show a false welcome.
+    if (alreadyHere.has(key.slice(key.indexOf(":") + 1))) moving.add(key);
+    else joining.add(key);
+  }
   for (const key of oldKeys) if (!newKeys.has(key)) leaving.add(key);
-  return {entering, leaving};
+  return {entering, leaving, joining, moving};
 }
 /** Remove event handlers from visual exit copies by cloning nodes, not by keeping live buttons. */
 function motionGhost(node, className) {
@@ -815,8 +833,11 @@ function motionGhost(node, className) {
 }
 
 function memberRow(member, channel) {
+  const voiceKey = String(channel.id) + ":" + String(member.id);
+  const joining = state.voiceJoining.has(voiceKey);
+  const moving = state.voiceMoving.has(voiceKey);
   const row = el("div", "member-row" + (member.bot ? " is-bot" : "") +
-    (state.voiceEntering.has(String(channel.id) + ":" + String(member.id)) ? " voice-member-enter" : ""));
+    (joining ? " voice-member-enter voice-member-join" : moving ? " voice-member-move" : ""));
   row.dataset.memberId = String(member.id);
   if (state.pending.has(String(member.id))) row.setAttribute("aria-busy", "true");
   const handle = el("button", "member-drag");
@@ -841,6 +862,13 @@ function memberRow(member, channel) {
   if (state.prefs.showTimes) sub.append(elapsed);
   const nameLine = el("span", "member-name-line");
   nameLine.append(el("span", "member-name", member.name || "Unbekannt"));
+  if (joining && !member.bot) {
+    const greeting = el("span", "member-join-greeting");
+    greeting.setAttribute("aria-hidden", "true");
+    greeting.append(el("span", "member-join-text", (member.name || "Jemand") + " ist beigetreten"),
+      el("span", "member-join-wave", "👋"));
+    nameLine.append(greeting);
+  }
   const statusIcons = memberStatusIcons(member);
   if (statusIcons) nameLine.append(statusIcons);
   names.append(nameLine, sub);
@@ -886,6 +914,17 @@ function render() {
   const oldCards = typeof root.querySelectorAll === "function"
     ? Array.from(root.querySelectorAll(".channel[data-channel-id]")) : [];
   const departing = [];
+  const movingFrom = new Map();
+  if (state.voiceMoving.size) {
+    for (const card of oldCards) {
+      for (const row of card.querySelectorAll(".member-row[data-member-id]")) {
+        const id = String(row.dataset.memberId);
+        if ([...state.voiceMoving].some(key => key.endsWith(":" + id)) && typeof row.getBoundingClientRect === "function") {
+          movingFrom.set(id, row.getBoundingClientRect());
+        }
+      }
+    }
+  }
   if (state.voiceLeaving.size) {
     for (const card of oldCards) {
       const channelId = card.dataset.channelId;
@@ -955,6 +994,22 @@ function render() {
     fragment.append(empty);
   }
   root.replaceChildren(fragment);
+  // FLIP: the member visibly travels from the previous channel to the new one.
+  // No blur/filter is applied; fallback CSS covers browsers without Web Animations.
+  if (movingFrom.size && typeof root.querySelectorAll === "function") {
+    for (const row of root.querySelectorAll(".member-row.voice-member-move")) {
+      const before = movingFrom.get(String(row.dataset.memberId));
+      if (!before || typeof row.getBoundingClientRect !== "function") continue;
+      const after = row.getBoundingClientRect();
+      if (typeof row.animate !== "function") continue;
+      row.classList.remove("voice-member-move");
+      row.animate([
+        {transform: "translate3d(" + (before.left - after.left) + "px," +
+          (before.top - after.top) + "px,0) scale(.98)", opacity: .75},
+        {transform: "translate3d(0,0,0) scale(1)", opacity: 1}
+      ], {duration: 480, easing: "cubic-bezier(.2,.85,.2,1)"});
+    }
+  }
   for (const {channelId, position, ghost} of departing) {
     const list = lists.get(channelId);
     if (!list) continue;
@@ -965,6 +1020,8 @@ function render() {
   // Only real voice updates animate: an unrelated click or refresh must not replay enter motion.
   state.voiceEntering.clear();
   state.voiceLeaving.clear();
+  state.voiceJoining.clear();
+  state.voiceMoving.clear();
   updateSoundboardChannels();
   renderInsights();
 }
@@ -1106,6 +1163,8 @@ async function refresh() {
     state.voiceSeen = true;
     state.voiceEntering = changes.entering;
     state.voiceLeaving = changes.leaving;
+    state.voiceJoining = changes.joining;
+    state.voiceMoving = changes.moving;
     state.channels = nextChannels;
     observeMissingStarts();
     state.guild = result.guild || null;
