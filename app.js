@@ -76,7 +76,7 @@ function restorePreferences() {
   return prefs;
 }
 const state = {
-  channels: [], guild: null, loggedIn: false, refreshing: false,
+  channels: [], guild: null, loggedIn: false, refreshing: false, voiceError: "",
   pending: new Set(), drag: null, toastTimer: null, activeTab: "voice",
   observed: new Map(), prefs: restorePreferences(), lastRefreshAt: 0, lastUpdated: null,
   moveMember: null, disconnectMember: null, creatingChannel: false,
@@ -140,6 +140,11 @@ async function request(path, options = {}) {
 }
 function notice(message) { text("notice", message || ""); }
 function loading() {
+  // Keep the real API error visible instead of covering it up every 4 seconds.
+  if (state.voiceError) {
+    notice(state.voiceError);
+    return;
+  }
   text("connection", "Verbinde …");
   text("topConnection", "Verbinde …");
   text("bridgeLabel", "Lade Sprachkanäle …");
@@ -988,15 +993,18 @@ async function refresh() {
     state.lastUpdated = syncTime;
     text("settingsUpdated", syncTime);
     text("insightUpdated", syncTime);
+    state.voiceError = "";
     connected(true);
     notice("");
     render();
   } catch (error) {
+    state.voiceError = error.message;
     connected(false);
     notice(error.message);
     if (error.message === "Bitte anmelden.") {
       state.loggedIn = false;
       loginScreen(true);
+      renderSoundboard();
     }
   } finally {
     state.refreshing = false;
@@ -1007,11 +1015,12 @@ async function begin() {
     const session = await request("/api/auth");
     state.loggedIn = session.authenticated === true;
     loginScreen(!state.loggedIn);
+    renderSoundboard();
     if (!session.configured) text("authError", "Das Dashboard ist noch nicht fertig eingerichtet.");
     if (state.loggedIn) {
       loading();
-      await refresh();
-      await loadSoundboardSources();
+      // The sound-server list must not wait on a stalled or failing voice snapshot.
+      await Promise.all([refresh(), loadSoundboardSources()]);
     } else {
       notice("");
     }
@@ -1152,10 +1161,11 @@ $("authForm").addEventListener("submit", async event => {
     });
     $("password").value = "";
     state.loggedIn = true;
+    state.voiceError = "";
     loginScreen(false);
+    renderSoundboard();
     loading();
-    await refresh();
-    await loadSoundboardSources();
+    await Promise.all([refresh(), loadSoundboardSources()]);
   } catch (error) {
     text("authError", error.message);
   }
@@ -1164,6 +1174,7 @@ $("logout").addEventListener("click", async () => {
   cancelDrag();
   await request("/api/auth", {method: "DELETE"}).catch(() => {});
   state.loggedIn = false;
+  state.voiceError = "";
   state.channels = [];
   state.observed.clear();
   state.guild = null;
