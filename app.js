@@ -454,12 +454,24 @@ function soundboardSymbol(sound) {
   return emoji;
 }
 function updateSoundboardSources(sources) {
-  const valid = Array.isArray(sources) ? sources.filter(source => source &&
-    typeof source.name === "string" &&
-    (source.id === "default" || /^[1-9]\d{16,19}$/.test(String(source.id)))) : [];
-  const fallback = state.guild?.id ?
-    [{id: String(state.guild.id), name: state.guild.name || "Dieser Server"}] : [];
-  const available = valid.length ? valid : fallback;
+  const board = state.soundboard;
+  const seen = new Set();
+  const valid = Array.isArray(sources) ? sources.filter(source => {
+    if (!source || typeof source.name !== "string" || !validSoundSource(String(source.id))) return false;
+    const id = String(source.id);
+    if (seen.has(id)) return false;
+    seen.add(id);
+    return true;
+  }).slice(0, 500) : [];
+  const home = String(state.guild?.id || "");
+  if (validSoundSource(home) && !seen.has(home)) {
+    valid.unshift({id: home, name: state.guild?.name || "Dieser Server"});
+  }
+  if (valid.length) {
+    board.sources = valid;
+    board.sourcesLoaded = true;
+  }
+  const available = board.sources;
   const select = $("soundboardSource");
   const fragment = document.createDocumentFragment();
   for (const source of available) {
@@ -467,71 +479,172 @@ function updateSoundboardSources(sources) {
     option.value = String(source.id);
     fragment.append(option);
   }
+  if (!available.length) {
+    const option = el("option", "", "Keine Server geladen");
+    option.value = "";
+    fragment.append(option);
+  }
   select.replaceChildren(fragment);
-  const preferred = state.soundboard.sourceId || String(state.guild?.id || "");
-  const selected = available.some(x => String(x.id) === preferred) ?
-    preferred : String(available.find(x => String(x.id) === String(state.guild?.id))?.id ||
-    available[0]?.id || "");
-  state.soundboard.sourceId = selected;
-  select.value = selected;
+  const preferred = String(board.sourceId || home);
+  board.sourceId = available.some(x => String(x.id) === preferred) ?
+    preferred : String(available.find(x => String(x.id) === home)?.id || available[0]?.id || "");
+  select.value = board.sourceId;
+}
+function favoriteKey(sound, source) {
+  return String(source) + ":" + String(sound.id);
+}
+function isFavorite(sound, source) {
+  const key = favoriteKey(sound, source);
+  return state.soundboard.favorites.some(f => favoriteKey(f, f.source_guild_id) === key);
+}
+function toggleSoundFavorite(sound, sourceId) {
+  if (!validSoundSource(sourceId)) return;
+  const board = state.soundboard;
+  const key = favoriteKey(sound, sourceId);
+  const index = board.favorites.findIndex(f => favoriteKey(f, f.source_guild_id) === key);
+  if (index >= 0) {
+    board.favorites.splice(index, 1);
+  } else {
+    if (board.favorites.length >= 200) return toast("Maximal 200 Favoriten.", true);
+    const source = board.sources.find(s => String(s.id) === sourceId);
+    const favorite = normalizeFavorite({...sound,
+      source_guild_id: sourceId, source_name: source?.name || sound.source_name || ""});
+    if (!favorite) return toast("Sound kann nicht als Favorit gespeichert werden.", true);
+    board.favorites.push(favorite);
+  }
+  persistFavorites();
+  renderSoundboard();
 }
 function renderSoundboard() {
   const board = state.soundboard;
+  const browse = board.view === "browse";
+  $("soundboardFavoritesTab").classList.toggle("active", !browse);
+  $("soundboardBrowseTab").classList.toggle("active", browse);
+  $("soundboardFavoritesTab").setAttribute("aria-pressed", String(!browse));
+  $("soundboardBrowseTab").setAttribute("aria-pressed", String(browse));
+  text("favoriteCount", board.favorites.length);
+  $("soundboardBrowseTools").hidden = !browse;
   const root = $("soundboardSounds");
   const fragment = document.createDocumentFragment();
-  if (board.loading) {
-    fragment.append(el("p", "soundboard-empty", "Lade Sounds …"));
-  } else if (!board.loaded) {
-    fragment.append(el("p", "soundboard-empty", "Keine Sounds geladen."));
-  } else if (!board.sounds.length) {
-    fragment.append(el("p", "soundboard-empty", "Keine Sounds."));
+  let sounds = browse ? board.sounds : board.favorites;
+  if (browse) {
+    const query = $("soundboardSearch").value.trim().toLocaleLowerCase("de");
+    if (query) sounds = sounds.filter(sound => sound.name.toLocaleLowerCase("de").includes(query));
+  }
+  if (!state.loggedIn) {
+    fragment.append(el("p", "soundboard-empty", "Bitte anmelden."));
+  } else if (browse && board.loading) {
+    fragment.append(el("p", "soundboard-empty", "Sounds laden …"));
+  } else if (browse && !board.loaded) {
+    fragment.append(el("p", "soundboard-empty", board.error ? "Sounds derzeit nicht verfügbar." : "Server auswählen."));
+  } else if (!sounds.length) {
+    const message = browse ? "Keine Sounds gefunden." : "Noch keine Favoriten. Unter „Alle Sounds“ einen Stern setzen.";
+    fragment.append(el("p", "soundboard-empty", message));
   } else {
-    for (const sound of board.sounds) {
-      const button = el("button", "soundboard-tile");
-      button.type = "button";
-      button.title = "„" + sound.name + "“ abspielen";
-      button.setAttribute("aria-label", sound.name + " abspielen");
-      button.disabled = board.playing || !board.channelId;
-      button.append(soundboardSymbol(sound), el("span", "soundboard-name", sound.name));
-      button.addEventListener("click", () => playSound(sound));
-      fragment.append(button);
+    for (const sound of sounds) {
+      const sourceId = browse ? board.sourceId : sound.source_guild_id;
+      const active = isFavorite(sound, sourceId);
+      const card = el("article", "soundboard-card");
+      const play = el("button", "soundboard-tile");
+      play.type = "button";
+      const serverName = board.sources.find(s => String(s.id) === sourceId)?.name ||
+        sound.source_name || "";
+      play.title = "„" + sound.name + "“" + (serverName ? " · " + serverName : "");
+      play.setAttribute("aria-label", sound.name + " abspielen");
+      play.disabled = board.playing || !board.channelId;
+      play.append(soundboardSymbol(sound), el("span", "soundboard-name", sound.name));
+      play.addEventListener("click", () => playSound({...sound, source_guild_id: sourceId}));
+      const star = el("button", "soundboard-star" + (active ? " active" : ""), active ? "★" : "☆");
+      star.type = "button";
+      star.title = active ? "Aus Favoriten entfernen" : "Zu Favoriten hinzufügen";
+      star.setAttribute("aria-label", star.title + ": " + sound.name);
+      star.setAttribute("aria-pressed", String(active));
+      star.addEventListener("click", () => toggleSoundFavorite(sound, sourceId));
+      card.append(play, star);
+      fragment.append(card);
     }
   }
   root.replaceChildren(fragment);
-  $("soundboardReload").disabled = board.loading || board.playing || !state.loggedIn;
-  $("soundboardSource").disabled = board.loading || board.playing || !state.loggedIn;
+  root.classList.toggle("is-favorites", !browse);
+  $("soundboardReload").disabled = board.sourcesLoading || board.loading || board.playing || !state.loggedIn;
+  $("soundboardSource").disabled = !state.loggedIn || board.sourcesLoading || !board.sources.length;
+}
+async function loadSoundboardSources() {
+  if (!state.loggedIn || state.soundboard.sourcesLoading) return;
+  const board = state.soundboard;
+  board.sourcesLoading = true;
+  board.sourceError = "";
+  renderSoundboard();
+  try {
+    const result = await request("/api/voice?view=sources");
+    if (!Array.isArray(result.sources)) throw new Error("Serverliste fehlt.");
+    updateSoundboardSources(result.sources);
+    board.botChannelId = result.bot_channel_id || null;
+    text("soundboardStatus", "");
+  } catch (error) {
+    board.sourceError = error.message;
+    updateSoundboardSources([]);
+    text("soundboardStatus", "Serverliste: " + error.message);
+  } finally {
+    board.sourcesLoading = false;
+    renderSoundboard();
+  }
 }
 async function loadSoundboard(force = false) {
-  if (!state.loggedIn || state.soundboard.loading) return;
+  if (!state.loggedIn) return;
   const board = state.soundboard;
-  const source = board.sourceId || String(state.guild?.id || "");
+  const source = String(board.sourceId || state.guild?.id || "");
+  if (!validSoundSource(source)) {
+    board.error = "Sound-Server fehlt.";
+    text("soundboardStatus", board.error);
+    renderSoundboard();
+    return;
+  }
   board.sourceId = source;
+  const requestId = ++board.requestVersion;
   board.loading = true;
+  board.error = "";
   text("soundboardStatus", "");
   renderSoundboard();
   try {
-    const query = "/api/voice?view=sounds" + (source ? "&source=" + encodeURIComponent(source) : "") +
+    const query = "/api/voice?view=sounds&source=" + encodeURIComponent(source) +
       (force ? "&refresh=1" : "");
     const result = await request(query);
-    if (!Array.isArray(result.sounds)) throw new Error("Soundboard-Antwort ungültig.");
+    if (requestId !== board.requestVersion) return;
+    if (!Array.isArray(result.sounds)) throw new Error("Ungültige Soundliste.");
+    if (!board.sourcesLoaded && Array.isArray(result.sources)) updateSoundboardSources(result.sources);
     board.sounds = result.sounds.filter(sound => sound && typeof sound.name === "string" &&
       /^[1-9]\d{0,19}$/.test(String(sound.id)));
-    board.botChannelId = result.bot_channel_id || null;
     board.loaded = true;
-    updateSoundboardSources(result.sources);
+    board.error = "";
+    board.botChannelId = result.bot_channel_id || board.botChannelId;
     updateSoundboardChannels();
     text("soundboardStatus", "");
   } catch (error) {
+    if (requestId !== board.requestVersion) return;
     board.loaded = false;
+    board.sounds = [];
+    board.error = error.message;
     text("soundboardStatus", error.message);
   } finally {
-    board.loading = false;
-    renderSoundboard();
+    if (requestId === board.requestVersion) {
+      board.loading = false;
+      renderSoundboard();
+    }
   }
+}
+function switchSoundboardView(next) {
+  const board = state.soundboard;
+  board.view = next === "browse" ? "browse" : "favorites";
+  text("soundboardStatus", board.view === "browse" ? board.error : board.sourceError);
+  renderSoundboard();
+  if (board.view === "browse" && !board.loaded && !board.loading) loadSoundboard();
 }
 async function playSound(sound) {
   const board = state.soundboard;
   if (!state.loggedIn || board.playing || !board.channelId) return;
+  const source = String(sound.source_guild_id || board.sourceId || "");
+  if (!validSoundSource(source)) return toast("Sound-Server nicht gefunden.", true);
   board.playing = true;
   renderSoundboard();
   text("soundboardStatus", "▶ " + sound.name);
@@ -540,7 +653,7 @@ async function playSound(sound) {
       method: "POST",
       headers: {"Content-Type": "application/json"},
       body: JSON.stringify({action: "play_sound", sound_id: String(sound.id),
-        source_guild_id: board.sourceId || null, channel_id: board.channelId})
+        source_guild_id: source, channel_id: board.channelId})
     });
     board.botChannelId = result.bot_channel_id || board.channelId;
     text("soundboardStatus", "");
@@ -553,6 +666,7 @@ async function playSound(sound) {
     renderSoundboard();
   }
 }
+
 function confirmDisconnect(member) {
   state.disconnectMember = String(member.id);
   text("disconnectMemberLabel", member.name);
@@ -840,7 +954,7 @@ async function begin() {
     if (state.loggedIn) {
       loading();
       await refresh();
-      await loadSoundboard();
+      await loadSoundboardSources();
     } else {
       notice("");
     }
@@ -858,11 +972,18 @@ for (const id of ["navInsights", "mobileInsights"]) $(id).addEventListener("clic
 for (const id of ["navSettings", "mobileSettings"]) $(id).addEventListener("click", () => showTab("settings"));
 
 $("soundboardSource").addEventListener("change", () => {
-  state.soundboard.sourceId = String($("soundboardSource").value);
-  state.soundboard.sounds = [];
-  state.soundboard.loaded = false;
-  loadSoundboard();
+  const board = state.soundboard;
+  board.sourceId = String($("soundboardSource").value);
+  board.sounds = [];
+  board.loaded = false;
+  board.error = "";
+  board.requestVersion++;
+  $("soundboardSearch").value = "";
+  switchSoundboardView("browse");
 });
+$("soundboardFavoritesTab").addEventListener("click", () => switchSoundboardView("favorites"));
+$("soundboardBrowseTab").addEventListener("click", () => switchSoundboardView("browse"));
+$("soundboardSearch").addEventListener("input", renderSoundboard);
 $("createChannelOpen").addEventListener("click", () => {
   $("createChannelName").value = "";
   $("createChannelLimit").value = "0";
@@ -915,7 +1036,10 @@ $("soundboardChannel").addEventListener("change", () => {
   state.soundboard.channelId = $("soundboardChannel").value;
   renderSoundboard();
 });
-$("soundboardReload").addEventListener("click", () => loadSoundboard(true));
+$("soundboardReload").addEventListener("click", async () => {
+  await loadSoundboardSources();
+  if (state.soundboard.view === "browse") await loadSoundboard(true);
+});
 $("soundboardJump").addEventListener("click", () => {
   $("soundboardHeading").scrollIntoView({behavior: "smooth", block: "start"});
 });
@@ -951,7 +1075,7 @@ $("authForm").addEventListener("submit", async event => {
     loginScreen(false);
     loading();
     await refresh();
-    await loadSoundboard();
+    await loadSoundboardSources();
   } catch (error) {
     text("authError", error.message);
   }
@@ -981,5 +1105,6 @@ document.addEventListener("visibilitychange", () => {
 });
 bindSettings();
 renderSettings();
+updateSoundboardSources([]);
 renderSoundboard();
 begin();
