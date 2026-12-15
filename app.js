@@ -153,10 +153,14 @@ function loading() {
   text("bridgeLabel", "Lade Sprachkanäle …");
   notice("Sprachkanäle werden von CloudTIX geladen …");
 }
-function toast(message, variant = "info") {
+function toast(message, variant = "info", sound = null) {
   const node = $("toast");
   const kind = variant === true ? "error" : ["info", "success", "warning", "danger", "error", "sound"].includes(variant) ? variant : "info";
   node.textContent = message;
+  if (sound) {
+    const emoji = soundboardSymbol(sound);
+    if (emoji) node.prepend(emoji);
+  }
   for (const name of ["info", "success", "warning", "danger", "error", "sound"]) {
     node.classList.toggle(name, name === kind);
   }
@@ -246,14 +250,23 @@ function bindSettings() {
   });
 }
 
-function quickAction(icon, label, active, danger, disabled, callback) {
+// Keep one SVG geometry for both states. A separate diagonal draws/retracts.
+function audioIcon(kind, active, previous = active) {
+  const motion = active === previous ? "" : active ? " audio-muting" : " audio-unmuting";
+  return ICON[kind].replace("<svg ", '<svg class="audio-icon' + motion + (active ? " audio-off" : "") + '" aria-hidden="true" ')
+    .replace("</svg>", '<path class="audio-slash-halo" d="M3 21 21 3" pathLength="1"/><path class="audio-slash" d="M3 21 21 3" pathLength="1"/></svg>');
+}
+function quickAction(icon, label, active, danger, disabled, callback, previous = active) {
   const button = el("button", "member-action" + (active ? " active" : "") + (danger ? " disconnect" : ""));
   button.type = "button";
   button.title = label;
   button.setAttribute("aria-label", label);
-  if (!danger) button.setAttribute("aria-pressed", String(Boolean(active)));
+  const audio = icon === "microphone" || icon === "microphoneOff" || icon === "headphones" || icon === "headphonesOff";
+  if (audio) button.setAttribute("aria-pressed", String(Boolean(active)));
   // Only developer-controlled SVG icons are inserted. Member-supplied values use textContent.
-  button.innerHTML = ICON[icon];
+  button.innerHTML = audio ? audioIcon(icon.startsWith("microphone") ? "microphone" : "headphones", active, previous) : ICON[icon];
+  if (audio) button.classList.add("audio-action");
+  button.dataset.focusKey = icon.startsWith("microphone") ? "mute" : icon.startsWith("headphones") ? "deafen" : icon;
   button.disabled = Boolean(disabled);
   button.addEventListener("click", event => {
     event.stopPropagation();
@@ -464,18 +477,18 @@ function updateSoundboardChannels() {
   renderSoundboard();
 }
 function soundboardSymbol(sound) {
-  const emoji = el("span", "soundboard-emoji", sound.emoji_name || "♫");
+  const name = typeof sound.emoji_name === "string" ? sound.emoji_name.trim() : "";
   const id = String(sound.emoji_id || "");
+  const unicode = /[\p{Extended_Pictographic}\p{Regional_Indicator}\u20e3]/u.test(name) ? name : "";
   if (/^[1-9]\d{16,19}$/.test(id)) {
     const img = el("img", "soundboard-custom-emoji");
     img.src = "https://cdn.discordapp.com/emojis/" + id + ".png?size=64";
-    img.alt = sound.emoji_name || "";
-    img.loading = "lazy";
+    img.alt = "";
     img.referrerPolicy = "no-referrer";
-    img.onerror = () => { img.replaceWith(el("span", "soundboard-emoji", "♫")); };
+    img.onerror = () => { if (unicode) img.replaceWith(el("span", "soundboard-emoji", unicode)); else img.remove(); };
     return img;
   }
-  return emoji;
+  return unicode ? el("span", "soundboard-emoji", unicode) : null;
 }
 function updateSoundboardSources(sources) {
   const board = state.soundboard;
@@ -592,7 +605,9 @@ function renderSoundboard() {
       play.title = "„" + sound.name + "“" + (serverName ? " · " + serverName : "");
       play.setAttribute("aria-label", sound.name + " abspielen");
       play.disabled = board.playing || !board.channelId;
-      play.append(soundboardSymbol(sound), el("span", "soundboard-name", sound.name));
+      const symbol = soundboardSymbol(sound);
+      if (symbol) play.append(symbol);
+      play.append(el("span", "soundboard-name", sound.name));
       play.addEventListener("click", () => playSound({...sound, source_guild_id: sourceId}, play));
       const star = el("button", "soundboard-star" + (active ? " active" : ""), active ? "★" : "☆");
       star.type = "button";
@@ -724,7 +739,7 @@ async function playSound(sound, tile = null) {
     tile.classList.add("sound-activated");
     tile.setAttribute("aria-busy", "true");
   }
-  text("soundboardStatus", "💪 " + sound.name);
+  text("soundboardStatus", sound.name);
   try {
     const result = await request("/api/voice", {
       method: "POST",
@@ -734,7 +749,7 @@ async function playSound(sound, tile = null) {
     });
     board.botChannelId = result.bot_channel_id || board.channelId;
     text("soundboardStatus", "");
-    toast("💪 " + sound.name, "sound");
+    toast(sound.name, "sound", sound);
   } catch (error) {
     text("soundboardStatus", error.message);
     toast(error.message, true);
@@ -773,6 +788,7 @@ function openChannelSettings(channel) {
   text("channelSettingsError", "");
   syncChannelLimit();
   $("channelSettingsDialog").showModal();
+  $("channelSettingsClose").focus();
 }
 async function saveChannelSettings(action) {
   if (state.channelSettingsBusy) return;
@@ -872,16 +888,24 @@ function voiceStatusChanges(previous, next, hasBaseline) {
   return updates;
 }
 
-function memberStatusIcons(member) {
+function memberStatusIcons(member, motion = null) {
   const statuses = memberVoiceStatuses(member);
-  if (!statuses.length) return null;
+  const previous = motion ? memberVoiceStatuses(motion.before) : statuses;
+  if (!statuses.length && !previous.length) return null;
   const group = el("span", "member-state-icons");
   group.setAttribute("aria-label", statuses.map(status => status.label).join("; "));
-  for (const status of statuses) {
-    const icon = el("span", "member-state-icon" + (status.server ? " server-state" : ""));
-    icon.title = status.label;
+  for (const kind of ["microphoneOff", "headphonesOff"]) {
+    const status = statuses.find(item => item.icon === kind);
+    const before = previous.find(item => item.icon === kind);
+    if (!status && !before) continue;
+    const icon = el("span", "member-state-icon" + ((status || before).server ? " server-state" : "") + (!status ? " voice-state-exit" : ""));
+    icon.title = status?.label || "";
     icon.setAttribute("aria-hidden", "true");
-    icon.innerHTML = ICON[status.icon];
+    icon.innerHTML = audioIcon(kind === "microphoneOff" ? "microphone" : "headphones", Boolean(status), Boolean(before));
+    if (!status) {
+      icon.addEventListener("animationend", event => { if (event.target === icon) icon.remove(); });
+      setTimeout(() => icon.remove(), 550);
+    }
     group.append(icon);
   }
   return group;
@@ -937,6 +961,7 @@ function memberRow(member, channel) {
   if (state.pending.has(String(member.id))) row.setAttribute("aria-busy", "true");
   const handle = el("button", "member-drag");
   handle.type = "button";
+  handle.dataset.focusKey = "drag";
   handle.title = "Gedrückt halten und in einen anderen Sprachkanal ziehen";
   handle.setAttribute("aria-label", member.name + " per Drag-and-Drop verschieben");
   handle.append(avatar(member));
@@ -964,25 +989,9 @@ function memberRow(member, channel) {
       el("span", "member-join-wave", "👋"));
     nameLine.append(greeting);
   }
-  const statusIcons = memberStatusIcons(member);
   const motion = state.voiceStatusMotion.get(voiceKey);
-  if (motion) row.classList.add("voice-status-changed");
-  if (statusIcons || motion) {
-    const slot = el("span", "member-status-slot");
-    if (statusIcons) {
-      if (motion) statusIcons.classList.add("voice-state-in");
-      slot.append(statusIcons);
-    }
-    if (motion) {
-      const oldIcons = memberStatusIcons(motion.before);
-      if (oldIcons) {
-        oldIcons.classList.add("voice-state-out");
-        oldIcons.setAttribute("aria-hidden", "true");
-        slot.append(oldIcons);
-      }
-    }
-    if (slot.childElementCount) nameLine.append(slot);
-  }
+  const statusIcons = memberStatusIcons(member, motion);
+  if (statusIcons) nameLine.append(statusIcons);
   names.append(nameLine, sub);
   handle.append(names);
   handle.addEventListener("pointerdown", event => beginDrag(event, handle, member, channel));
@@ -1005,10 +1014,10 @@ function memberRow(member, channel) {
   actions.append(
     quickAction(muted ? "microphoneOff" : "microphone",
       muted ? "Server-Mute aufheben" : "Server-Mute aktivieren",
-      muted, false, disabled, () => runAction(muted ? "unmute" : "mute", member.id)),
+      muted, false, disabled, () => runAction(muted ? "unmute" : "mute", member.id), motion ? motion.before.server_muted === true : muted),
     quickAction(deafened ? "headphonesOff" : "headphones",
       deafened ? "Server-Deafen aufheben" : "Server-Deafen aktivieren",
-      deafened, false, disabled, () => runAction(deafened ? "undeafen" : "deafen", member.id)),
+      deafened, false, disabled, () => runAction(deafened ? "undeafen" : "deafen", member.id), motion ? motion.before.server_deafened === true : deafened),
     quickAction("move", member.name + " in anderen Sprachkanal verschieben",
       false, false, disabled, () => openMoveDialog(member, channel)),
     quickAction("hangup", member.name + " aus dem Talk trennen",
@@ -1023,6 +1032,10 @@ function memberRow(member, channel) {
 function render() {
   const root = $("channels");
   const fragment = document.createDocumentFragment();
+  const focused = document.activeElement;
+  const focusedRow = focused?.closest?.(".member-row");
+  const focusedChannel = focused?.closest?.(".channel");
+  const focusKey = focused?.dataset?.focusKey;
   const oldCards = typeof root.querySelectorAll === "function"
     ? Array.from(root.querySelectorAll(".channel[data-channel-id]")) : [];
   const departing = [];
@@ -1081,7 +1094,7 @@ function render() {
     info.append(el("strong", "", channel.name),
       el("small", "", channel.category || "Sprachkanal"));
     ident.append(voiceIcon, info);
-    const amount = el("span", "channel-count", channel.members.length + " im Talk");
+    const amount = el("span", "channel-count", channel.members.length + (channel.user_limit ? "/" + channel.user_limit : "") + " im Talk");
     const oldest = Math.min(...channel.members.map(m => memberStart(m, channel).start).filter(Boolean), Infinity);
     if (state.prefs.showTimes && Number.isFinite(oldest)) {
       const since = el("time", "channel-live-time", elapsedText(oldest));
@@ -1090,7 +1103,10 @@ function render() {
       info.append(since);
     }
     const tools = el("div", "channel-head-tools");
-    const menu = el("button", "channel-more", "⋯");
+    const menu = el("button", "channel-more");
+    menu.innerHTML = '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg>';
+    menu.dataset.focusKey = "channel-menu";
+    menu.setAttribute("aria-haspopup", "dialog");
     menu.type = "button";
     menu.title = "Kanal-Einstellungen";
     menu.setAttribute("aria-label", "Einstellungen für " + channel.name);
@@ -1100,12 +1116,13 @@ function render() {
     const status = el("span", "channel-status-display" + (statusValue ? " has-status" : ""),
       statusValue || (channel.status_known ? "Kein Status" : "Status wird geladen …"));
     status.title = statusValue || "Voice-Kanalstatus";
-    info.append(status);
+    if (statusValue || !channel.status_known) info.append(status);
     head.append(ident, tools);
     card.append(head);
     const members = el("div", "member-list");
-    if (!channel.members.length) members.append(el("div", "empty-channel", "Hier ist gerade niemand im Talk."));
-    for (const member of channel.members) if (state.prefs.showBots || !member.bot) members.append(memberRow(member, channel));
+    const visibleMembers = channel.members.filter(member => state.prefs.showBots || !member.bot);
+    if (!visibleMembers.length) members.append(el("div", "empty-channel", channel.members.length ? "Bots ausgeblendet" : "Keine Mitglieder verbunden"));
+    for (const member of visibleMembers) members.append(memberRow(member, channel));
     card.append(members);
     lists.set(String(channel.id), members);
     fragment.append(card);
@@ -1118,6 +1135,13 @@ function render() {
     fragment.append(empty);
   }
   root.replaceChildren(fragment);
+  if (focusKey && focusedChannel && typeof root.querySelectorAll === "function") {
+    const replacement = Array.from(root.querySelectorAll("[data-focus-key]")).find(node =>
+      node.dataset.focusKey === focusKey &&
+      node.closest(".channel")?.dataset.channelId === focusedChannel.dataset.channelId &&
+      node.closest(".member-row")?.dataset.memberId === focusedRow?.dataset.memberId);
+    replacement?.focus({preventScroll:true});
+  }
   // FLIP: the member visibly travels from the previous channel to the new one.
   // No blur/filter is applied; fallback CSS covers browsers without Web Animations.
   if (movingFrom.size && typeof root.querySelectorAll === "function") {
@@ -1166,10 +1190,12 @@ async function runAction(action, memberId, channelId = null) {
   const member = state.channels.flatMap(c => c.members).find(m => String(m.id) === id);
   const oldValue = toggle && member ? member[toggle[0]] : undefined;
   state.pending.add(id);
+  let motionStarted = 0;
   if (toggle && member) {
     const channel = state.channels.find(c => c.members.includes(member));
     if (channel && oldValue !== toggle[1]) {
       state.voiceStatusMotion.set(String(channel.id) + ":" + id, {before: {...member}});
+      motionStarted = Date.now();
     }
     updateMember(id, toggle[0], toggle[1]); // Immediate red/white feedback.
   }
@@ -1195,11 +1221,20 @@ async function runAction(action, memberId, channelId = null) {
     if (toggle) {
       const current = state.channels.flatMap(c => c.members).find(m => String(m.id) === id);
       const channel = state.channels.find(c => c.members.includes(current));
-      if (current && channel) state.voiceStatusMotion.set(String(channel.id) + ":" + id, {before: {...current}});
+      if (current && channel) {
+        state.voiceStatusMotion.set(String(channel.id) + ":" + id, {before: {...current}});
+        motionStarted = Date.now();
+      }
       updateMember(id, toggle[0], oldValue);
+      render();
     }
     toast(error.message, true);
   } finally {
+    // Do not tear down the SVG while a fast response is still animating it.
+    const remaining = motionStarted ? 440 - (Date.now() - motionStarted) : 0;
+    if (remaining > 0 && !globalThis.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
+      await new Promise(resolve => setTimeout(resolve, remaining));
+    }
     state.pending.delete(id);
     render();
     await refresh();
@@ -1302,6 +1337,7 @@ async function refresh() {
     state.voiceLeaving = changes.leaving;
     state.voiceJoining = changes.joining;
     state.voiceMoving = changes.moving;
+    const unchanged = JSON.stringify(state.channels) === JSON.stringify(nextChannels) && state.voiceSeen;
     state.channels = nextChannels;
     observeMissingStarts();
     state.guild = result.guild || null;
@@ -1313,7 +1349,7 @@ async function refresh() {
     state.voiceError = "";
     connected(true);
     notice("");
-    render();
+    if (!unchanged) render();
   } catch (error) {
     state.voiceError = error.message;
     connected(false);
@@ -1394,7 +1430,9 @@ $("channelSettingsClose").addEventListener("click", () => {
   $("channelSettingsDialog").close();
 });
 $("channelSettingsDialog").addEventListener("close", () => {
+  const id = state.channelSettingsId;
   state.channelSettingsId = null;
+  Array.from($("channels").querySelectorAll(".channel")).find(card => card.dataset.channelId === id)?.querySelector(".channel-more")?.focus({preventScroll:true});
 });
 $("channelUnlimited").addEventListener("click", () => {
   const button = $("channelUnlimited");
