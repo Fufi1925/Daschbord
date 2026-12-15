@@ -1,6 +1,8 @@
 import https from "node:https";
 import { X509Certificate } from "node:crypto";
-import { authenticated, voiceReady, checkOrigin, assertion, apiOrigin, json } from "./_core.js";
+import { voiceReady, checkOrigin, assertion, apiOrigin, json } from "./_core.js";
+import { session } from "./_access.js";
+import { can, filterSnapshot } from "./_permissions.js";
 
 const snowflake = /^[1-9]\d{16,19}$/;
 const soundId = /^[1-9]\d{0,19}$/;
@@ -8,7 +10,7 @@ const actions = new Set(["move","mute","unmute","deafen","undeafen","disconnect"
 const maxReplyBytes = 2 * 1024 * 1024;
 
 /** Dedicated HTTPS connection. A private CA applies ONLY to the selected bot origin. */
-function cloudtixRequest(path, method, body) {
+export function cloudtixRequest(path, method, body) {
   const base = apiOrigin();
   const target = new URL(path, base);
   const pem = process.env.BACKEND_TLS_CA_CERT?.replace(/\\n/g, "\n");
@@ -63,9 +65,12 @@ function cloudtixRequest(path, method, body) {
   });
 }
 export default async function handler(req,res) {
-  if (!authenticated(req)) return json(res,401,{error:"Bitte anmelden."});
+  let user;
+  try { user=await session(req); } catch { return json(res,503,{error:"Zugriffsprüfung vorübergehend nicht verfügbar."}); }
+  if (!user) return json(res,401,{error:"Bitte anmelden."});
   if (!["GET","POST"].includes(req.method)) return json(res,405,{error:"Methode nicht erlaubt."});
   if (req.method === "POST" && !checkOrigin(req)) return json(res,403,{error:"Ungültige Herkunft."});
+  if (!can(user.permissions,req.method,req.query?.view,req.body?.action)) return json(res,403,{error:"Keine Berechtigung für diese Funktion."});
   if (!voiceReady()) return json(res,503,{error:"CloudTIX-Verbindung noch nicht konfiguriert."});
   const guild = process.env.VOICE_GUILD_ID;
   let path = "/api/v1/personal-voice/" + guild;
@@ -144,7 +149,7 @@ export default async function handler(req,res) {
       return json(res,reply.status >= 400 && reply.status <= 599 ? reply.status : 502,
         {error: String(reply.value.detail || reply.value.error || "CloudTIX antwortet nicht korrekt.").slice(0,240)});
     }
-    return json(res,200,reply.value);
+    return json(res,200,req.method==="GET"&&!req.query?.view?filterSnapshot(reply.value,user.permissions):reply.value);
   } catch {
     return json(res,502,{error:"CloudTIX ist über den konfigurierten HTTPS-Endpunkt nicht erreichbar."});
   }
