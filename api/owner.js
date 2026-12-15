@@ -1,7 +1,7 @@
 import {checkOrigin,json,voiceReady} from "./_core.js";
 import {session,validId,ownerId,listGrants,saveGrant,removeGrant} from "./_access.js";
 import {PERMISSIONS} from "./_permissions.js";
-import {cloudtixRequest} from "./voice.js";
+import {cloudtixRequest} from "./_bridge.js";
 export default async function handler(req,res){
  try{
   const actor=await session(req);
