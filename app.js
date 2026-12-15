@@ -7,7 +7,8 @@ const ICON = Object.freeze({
   microphoneOff: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m2 2 20 20M9 9v3a3 3 0 0 0 5.2 2.1M15 9V5a3 3 0 0 0-5.8-1.1M5 10v2a7 7 0 0 0 12 4.9M19 10v2a7 7 0 0 1-.7 3M12 19v3m-4 0h8"/></svg>',
   headphones: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 14v-3a9 9 0 0 1 18 0v3M3 14v4a2 2 0 0 0 2 2h2v-8H5a2 2 0 0 0-2 2Zm18 0v4a2 2 0 0 1-2 2h-2v-8h2a2 2 0 0 1 2 2Z"/></svg>',
   headphonesOff: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m2 2 20 20M3 14v-3a9 9 0 0 1 2-5.7M9 2.5A9 9 0 0 1 21 11v3M3 14v4a2 2 0 0 0 2 2h2v-7H5a2 2 0 0 0-2 1Zm14 0h2a2 2 0 0 1 2 2v2a2 2 0 0 1-2 2h-2v-6Z"/></svg>',
-  hangup: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M3 14v-2.5C7.2 8.3 16.8 8.3 21 11.5V14a2 2 0 0 1-2 2h-2a1 1 0 0 1-1-1v-2.5a15 15 0 0 0-8 0V15a1 1 0 0 1-1 1H5a2 2 0 0 1-2-2Z"/></svg>'
+  hangup: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M3 14v-2.5C7.2 8.3 16.8 8.3 21 11.5V14a2 2 0 0 1-2 2h-2a1 1 0 0 1-1-1v-2.5a15 15 0 0 0-8 0V15a1 1 0 0 1-1 1H5a2 2 0 0 1-2-2Z"/></svg>',
+  move: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 8h14m-4-4 4 4-4 4M19 16H5m4-4-4 4 4 4"/></svg>'
 });
 
 const DEFAULT_PREFS = Object.freeze({
@@ -31,7 +32,8 @@ function restorePreferences() {
 const state = {
   channels: [], guild: null, loggedIn: false, refreshing: false,
   pending: new Set(), drag: null, toastTimer: null, activeTab: "voice",
-  observed: new Map(), prefs: restorePreferences(), lastRefreshAt: 0, lastUpdated: null
+  observed: new Map(), prefs: restorePreferences(), lastRefreshAt: 0, lastUpdated: null,
+  moveMember: null, soundboard: {sounds: [], loading: false, loaded: false, playing: false, channelId: "", botChannelId: null}
 };
 
 function el(tag, klass, value) {
@@ -351,6 +353,130 @@ function renderInsights() {
   tickDurations();
 }
 
+
+function openMoveDialog(member, channel) {
+  const targets = state.channels.filter(c => String(c.id) !== String(channel.id));
+  if (!targets.length) return toast("Kein anderer Sprachkanal vorhanden.", true);
+  state.moveMember = String(member.id);
+  text("moveMemberLabel", member.name + " aus „" + channel.name + "“ verschieben:");
+  const select = $("moveTarget");
+  const fragment = document.createDocumentFragment();
+  for (const target of targets) {
+    const option = el("option", "", target.name);
+    option.value = String(target.id);
+    fragment.append(option);
+  }
+  select.replaceChildren(fragment);
+  $("moveDialog").showModal();
+}
+function updateSoundboardChannels() {
+  const select = $("soundboardChannel");
+  const wanted = state.soundboard.channelId || String(select.value || "");
+  const fragment = document.createDocumentFragment();
+  const placeholder = el("option", "", "Sprachkanal auswählen …");
+  placeholder.value = "";
+  fragment.append(placeholder);
+  for (const channel of state.channels) {
+    const option = el("option", "", channel.name + " · " + channel.members.length + " im Talk");
+    option.value = String(channel.id);
+    fragment.append(option);
+  }
+  select.replaceChildren(fragment);
+  const known = state.channels.some(c => String(c.id) === wanted);
+  const botChannel = String(state.soundboard.botChannelId || "");
+  const preferred = known ? wanted : state.channels.some(c => String(c.id) === botChannel)
+    ? botChannel : state.channels.find(c => c.members.length > 0)?.id || state.channels[0]?.id || "";
+  state.soundboard.channelId = String(preferred);
+  select.value = state.soundboard.channelId;
+  renderSoundboard();
+}
+function soundboardSymbol(sound) {
+  const emoji = el("span", "soundboard-emoji", sound.emoji_name || "♫");
+  const id = String(sound.emoji_id || "");
+  if (/^[1-9]\d{16,19}$/.test(id)) {
+    const img = el("img", "soundboard-custom-emoji");
+    img.src = "https://cdn.discordapp.com/emojis/" + id + ".png?size=64";
+    img.alt = sound.emoji_name || "";
+    img.loading = "lazy";
+    img.referrerPolicy = "no-referrer";
+    img.onerror = () => { img.replaceWith(el("span", "soundboard-emoji", "♫")); };
+    return img;
+  }
+  return emoji;
+}
+function renderSoundboard() {
+  const board = state.soundboard;
+  const root = $("soundboardSounds");
+  const fragment = document.createDocumentFragment();
+  if (!board.loaded && !board.loading) {
+    fragment.append(el("p", "soundboard-empty", "Soundboard erst nach Anmeldung verfügbar."));
+  } else if (board.loading) {
+    fragment.append(el("p", "soundboard-empty", "Sounds werden von Discord geladen …"));
+  } else if (!board.sounds.length) {
+    fragment.append(el("p", "soundboard-empty", "Für diesen Server sind keine verfügbaren Sounds gefunden worden."));
+  } else {
+    for (const sound of board.sounds) {
+      const button = el("button", "soundboard-tile");
+      button.type = "button";
+      button.title = "„" + sound.name + "“ im gewählten Talk abspielen";
+      button.setAttribute("aria-label", sound.name + " abspielen");
+      button.disabled = board.playing || !board.channelId;
+      button.append(soundboardSymbol(sound), el("span", "soundboard-name", sound.name),
+        el("span", "soundboard-kind", sound.source === "default" ? "Discord" : "Server"));
+      button.addEventListener("click", () => playSound(sound));
+      fragment.append(button);
+    }
+  }
+  root.replaceChildren(fragment);
+  $("soundboardReload").disabled = board.loading || board.playing || !state.loggedIn;
+}
+async function loadSoundboard(force = false) {
+  if (!state.loggedIn || state.soundboard.loading) return;
+  const board = state.soundboard;
+  board.loading = true;
+  text("soundboardStatus", "Soundboard wird geladen …");
+  renderSoundboard();
+  try {
+    const result = await request("/api/voice?view=sounds" + (force ? "&refresh=1" : ""));
+    if (!Array.isArray(result.sounds)) throw new Error("Soundboard-Antwort ungültig.");
+    board.sounds = result.sounds.filter(sound => sound && typeof sound.name === "string" &&
+      /^[1-9]\d{0,19}$/.test(String(sound.id)));
+    board.botChannelId = result.bot_channel_id || null;
+    board.loaded = true;
+    text("soundboardStatus", board.sounds.length + " Sounds verfügbar · Tippe einen Sound zum Abspielen.");
+    updateSoundboardChannels();
+  } catch (error) {
+    board.loaded = false;
+    text("soundboardStatus", error.message);
+  } finally {
+    board.loading = false;
+    renderSoundboard();
+  }
+}
+async function playSound(sound) {
+  const board = state.soundboard;
+  if (!state.loggedIn || board.playing || !board.channelId) return;
+  board.playing = true;
+  renderSoundboard();
+  text("soundboardStatus", "CloudTIX spielt „" + sound.name + "“ ab …");
+  try {
+    const result = await request("/api/voice", {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({action: "play_sound", sound_id: String(sound.id), channel_id: board.channelId})
+    });
+    board.botChannelId = result.bot_channel_id || board.channelId;
+    text("soundboardStatus", "„" + sound.name + "“ wurde in Discord abgespielt.");
+    toast("Soundboard: „" + sound.name + "“ abgespielt.");
+  } catch (error) {
+    text("soundboardStatus", error.message);
+    toast(error.message, true);
+  } finally {
+    board.playing = false;
+    renderSoundboard();
+  }
+}
+
 function memberRow(member, channel) {
   const row = el("div", "member-row" + (member.bot ? " is-bot" : "") +
     (state.pending.has(String(member.id)) ? " is-pending" : ""));
@@ -399,6 +525,8 @@ function memberRow(member, channel) {
     quickAction(deafened ? "headphonesOff" : "headphones",
       deafened ? "Server-Deafen aufheben" : "Server-Deafen aktivieren",
       deafened, false, disabled, () => runAction(deafened ? "undeafen" : "deafen", member.id)),
+    quickAction("move", member.name + " in anderen Sprachkanal verschieben",
+      false, false, disabled, () => openMoveDialog(member, channel)),
     quickAction("hangup", member.name + " aus dem Talk trennen",
       false, true, disabled, () => {
         if (!state.prefs.confirmDisconnect || confirm(member.name + " wirklich aus dem Talk trennen?")) {
@@ -466,6 +594,7 @@ function render() {
     fragment.append(empty);
   }
   root.replaceChildren(fragment);
+  updateSoundboardChannels();
   renderInsights();
 }
 function updateMember(memberId, key, value) {
@@ -630,6 +759,7 @@ async function begin() {
     if (state.loggedIn) {
       loading();
       await refresh();
+      await loadSoundboard();
     } else {
       notice("");
     }
@@ -645,6 +775,25 @@ async function begin() {
 for (const id of ["navVoice", "mobileVoice"]) $(id).addEventListener("click", () => showTab("voice"));
 for (const id of ["navInsights", "mobileInsights"]) $(id).addEventListener("click", () => showTab("insights"));
 for (const id of ["navSettings", "mobileSettings"]) $(id).addEventListener("click", () => showTab("settings"));
+
+$("soundboardChannel").addEventListener("change", () => {
+  state.soundboard.channelId = $("soundboardChannel").value;
+  renderSoundboard();
+});
+$("soundboardReload").addEventListener("click", () => loadSoundboard(true));
+$("moveCancel").addEventListener("click", () => {
+  state.moveMember = null;
+  $("moveDialog").close();
+});
+$("moveForm").addEventListener("submit", event => {
+  event.preventDefault();
+  const memberId = state.moveMember;
+  const channelId = $("moveTarget").value;
+  $("moveDialog").close();
+  state.moveMember = null;
+  if (memberId && state.channels.some(c => String(c.id) === channelId)) runAction("move", memberId, channelId);
+});
+
 $("memberSearch").addEventListener("input", render);
 $("channelSort").addEventListener("change", render);
 // Update running clocks every second, independent of the four-second API refresh.
@@ -664,6 +813,7 @@ $("authForm").addEventListener("submit", async event => {
     loginScreen(false);
     loading();
     await refresh();
+    await loadSoundboard();
   } catch (error) {
     text("authError", error.message);
   }
@@ -675,6 +825,9 @@ $("logout").addEventListener("click", async () => {
   state.channels = [];
   state.observed.clear();
   state.guild = null;
+  state.soundboard = {sounds: [], loading: false, loaded: false, playing: false, channelId: "", botChannelId: null};
+  text("soundboardStatus", "Bitte anmelden, um das Soundboard zu sehen.");
+  renderSoundboard();
   connected(false);
   render();
   loginScreen(true);
@@ -685,4 +838,5 @@ document.addEventListener("visibilitychange", () => {
 });
 bindSettings();
 renderSettings();
+renderSoundboard();
 begin();
