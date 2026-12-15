@@ -6,8 +6,8 @@
   <meta name="theme-color" content="#111214">
   <meta name="description" content="CloudTIX Voice Control – privates Sprachkanal-Dashboard">
   <title>CloudTIX · Voice Control</title>
-  <link rel="stylesheet" href="/styles.css?v=voice-compact-5">
-  <script src="/app.js?v=voice-compact-5" defer></script>
+  <link rel="stylesheet" href="/styles.css?v=voice-favorites-6">
+  <script src="/app.js?v=voice-favorites-6" defer></script>
 </head>
 <body>
 <div class="layout">
@@ -81,18 +81,27 @@
         <div class="placeholder"><span class="placeholder-icon">◖))</span><strong>Keine Sprachkanäle geladen</strong><small>Die Live-Übersicht erscheint nach der Verbindung.</small></div>
       </section>
       <div class="voice-bottom-layout">
-        <section class="soundboard-panel" aria-labelledby="soundboardHeading">
+        <section class="soundboard-panel" id="soundboardPanel" aria-labelledby="soundboardHeading">
           <header class="soundboard-head">
             <h2 id="soundboardHeading"><span aria-hidden="true">♫</span> Soundboard</h2>
-            <button type="button" class="soundboard-reload" id="soundboardReload" aria-label="Sounds neu laden" title="Sounds neu laden">↻</button>
+            <div class="soundboard-head-actions">
+              <button type="button" class="soundboard-reload" id="soundboardReload" aria-label="Sounds aktualisieren" title="Sounds aktualisieren">↻</button>
+            </div>
           </header>
+          <div class="soundboard-tabs" role="group" aria-label="Soundboard-Ansicht">
+            <button type="button" class="active" id="soundboardFavoritesTab" aria-pressed="true">★ Favoriten <span id="favoriteCount">0</span></button>
+            <button type="button" id="soundboardBrowseTab" aria-pressed="false">Alle Sounds</button>
+          </div>
           <div class="soundboard-controls">
             <label for="soundboardSource">Sound-Server
-              <select id="soundboardSource"><option value="">Dieser Server</option></select>
+              <select id="soundboardSource"><option value="">Server laden …</option></select>
             </label>
             <label for="soundboardChannel">Abspielen in
               <select id="soundboardChannel"><option value="">Talk wählen</option></select>
             </label>
+          </div>
+          <div class="soundboard-browse-tools" id="soundboardBrowseTools" hidden>
+            <input id="soundboardSearch" type="search" placeholder="Sounds suchen …" aria-label="Sounds durchsuchen" maxlength="80" autocomplete="off">
           </div>
           <p id="soundboardStatus" class="soundboard-status" role="status" aria-live="polite"></p>
           <div class="soundboard-list" id="soundboardSounds" aria-label="Soundboard-Sounds"></div>
