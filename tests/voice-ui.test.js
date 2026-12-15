@@ -6,13 +6,16 @@ import { createContext, runInContext } from "node:vm";
 const script = readFileSync(new URL("../app.js", import.meta.url), "utf8");
 const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
 
-function boot(storage = {}) {
+function boot(storage = {}, mockFetch = async () => ({ok: true, json: async () => ({authenticated: false, configured: true})})) {
   const elements = new Map(), handlers = new Map();
   function element(id) {
     if (!elements.has(id)) elements.set(id, {
       textContent: "", value: "", checked: false, disabled: false,
       classList: {toggle() {}, add() {}, remove() {}},
       replaceChildren() {},
+      showModal() { this.open = true; },
+      close() { this.open = false; },
+      scrollIntoView() { this.scrolled = true; },
       addEventListener(event, callback) { handlers.set(id + ":" + event, callback); },
       focus() {}
     });
@@ -20,12 +23,12 @@ function boot(storage = {}) {
   }
   const store = {...storage};
   const context = createContext({
-    document: {getElementById: element, createElement(tag) {return {tagName:tag,className:"",textContent:"",append(){},replaceChildren(){},setAttribute(){},addEventListener(){}};}, createDocumentFragment(){return {append(){}};}, addEventListener() {}, hidden: false},
+    document: {getElementById: element, createElement(tag) {return {tagName:tag,className:"",textContent:"",style:{},append(){},replaceChildren(){},setAttribute(){},addEventListener(){}};}, createDocumentFragment(){return {append(){}};}, querySelectorAll(){return [];}, addEventListener() {}, hidden: false},
     localStorage: {
       getItem(key) { return store[key] ?? null; },
       setItem(key, value) { store[key] = value; }
     },
-    fetch: async () => ({ok: true, json: async () => ({authenticated: false, configured: true})}),
+    fetch: mockFetch,
     AbortController, URL, console,
     setTimeout() { return 1; }, clearTimeout() {}, setInterval() { return 1; },
     confirm() {return true;}
@@ -93,4 +96,76 @@ test("settings are local UI preferences with defaults and refresh interval valid
   assert.equal(element("settingAutoRefresh").checked, true);
   assert.equal(element("settingRefresh").disabled, false);
   assert.equal(element("settingShowTimes").checked, true);
+});
+
+
+test("compact main tab contains channel creation, source selector and direct soundboard jump", () => {
+  assert.doesNotMatch(html, /class="voice-quick-guide"/);
+  assert.doesNotMatch(html, /class="side-card"/);
+  for (const id of ["createChannelOpen", "createChannelDialog", "disconnectDialog",
+    "soundboardSource", "soundboardChannel", "soundboardJump", "soundboardSounds"]) {
+    assert.match(html, new RegExp('id="' + id + '"'));
+  }
+  assert.doesNotMatch(script, /\bconfirm\s*\(/);
+  const {handlers, element} = boot();
+  handlers.get("soundboardJump:click")();
+  assert.equal(element("soundboardHeading").scrolled, true);
+  handlers.get("createChannelOpen:click")();
+  assert.equal(element("createChannelDialog").open, true);
+  handlers.get("createChannelCancel:click")();
+  assert.equal(element("createChannelDialog").open, false);
+});
+
+test("selected external sound source is preserved and forwarded to the bot", async () => {
+  const calls = [];
+  const home = "1478393424032960686", remote = "1530378233579704370", channel = "1333333333333333333";
+  const respond = data => ({ok:true,async json(){return data;}});
+  const fetcher = async (path, options = {}) => {
+    calls.push({path, options});
+    if (path === "/api/auth") return respond({authenticated:false,configured:true});
+    if (path.startsWith("/api/voice?view=sounds")) return respond({
+      sounds:[{id:"777777777777777777",name:"Klingel",emoji_name:"🔔",source:"external"}],
+      bot_channel_id:null,
+      sources:[{id:home,name:"Zielserver"},{id:remote,name:"Quellserver"},{id:"default",name:"Discord"}]
+    });
+    if (path === "/api/voice" && options.method === "POST") return respond({ok:true,bot_channel_id:channel});
+    throw new Error("Unexpected request: " + path);
+  };
+  const {context} = boot({}, fetcher);
+  runInContext('state.loggedIn=true; state.guild={id:"'+home+'",name:"Zielserver"};' +
+    'state.channels=[{id:"'+channel+'",name:"Voice",members:[]}];', context);
+  await runInContext("loadSoundboard()", context);
+  assert.equal(runInContext("state.soundboard.sourceId",context),home);
+  runInContext('state.soundboard.sourceId="'+remote+'";',context);
+  await runInContext("loadSoundboard()",context);
+  assert.ok(calls.some(c=>c.path.includes("source="+remote)));
+  await runInContext('playSound({id:"777777777777777777",name:"Klingel"})',context);
+  const post = calls.find(c=>c.options.method==="POST");
+  assert.ok(post);
+  const payload = JSON.parse(post.options.body);
+  assert.equal(payload.action,"play_sound");
+  assert.equal(payload.source_guild_id,remote);
+  assert.equal(payload.channel_id,channel);
+});
+
+test("create channel sends bounded payload using an app modal, not a browser prompt", async () => {
+  const calls = [];
+  const respond = data => ({ok:true,async json(){return data;}});
+  const {context, element, handlers} = boot({}, async (path, options={}) => {
+    calls.push({path,options});
+    if(path==="/api/auth") return respond({authenticated:false,configured:true});
+    if(path==="/api/voice" && options.method==="POST")
+      return respond({ok:true,channel:{id:"1888888888888888888",name:"Neuer Talk"}});
+    if(path==="/api/voice") return respond({guild:{id:"1478393424032960686",name:"Test"},channels:[]});
+    throw new Error("Unexpected path "+path);
+  });
+  runInContext("state.loggedIn=true",context);
+  handlers.get("createChannelOpen:click")();
+  element("createChannelName").value="Neuer Talk";
+  element("createChannelLimit").value="5";
+  await handlers.get("createChannelForm:submit")({preventDefault(){}});
+  assert.equal(element("createChannelDialog").open,false);
+  const post=calls.find(c=>c.options.method==="POST");
+  assert.ok(post);
+  assert.deepEqual(JSON.parse(post.options.body),{action:"create_channel",name:"Neuer Talk",user_limit:5});
 });
