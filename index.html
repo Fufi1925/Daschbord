@@ -6,8 +6,8 @@
   <meta name="theme-color" content="#111214">
   <meta name="description" content="CloudTIX Voice Control – privates Sprachkanal-Dashboard">
   <title>CloudTIX · Voice Control</title>
-  <link rel="stylesheet" href="/styles.css?v=voice-insights-1">
-  <script src="/app.js?v=voice-insights-1" defer></script>
+  <link rel="stylesheet" href="/styles.css?v=voice-dashboard-3">
+  <script src="/app.js?v=voice-dashboard-3" defer></script>
 </head>
 <body>
 <div class="layout">
@@ -20,7 +20,8 @@
     </div>
     <div class="sidebar-section">DEIN WORKSPACE</div>
     <button type="button" class="nav active" id="navVoice" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10v4m4-8v12m4-15v18m4-15v12m4-8v4"/></svg><span>Sprachkanäle</span><span class="nav-dot"></span></button>
-    <button type="button" class="nav" id="navInsights"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19V9m5 10V4m5 15v-7m5 7V7"/></svg><span>Voice-Insights</span><span class="nav-dot"></span></button>
+    <button type="button" class="nav" id="navInsights"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19V9m5 10V4m5 15v-7m5 7V7"/></svg><span>Übersicht</span><span class="nav-dot"></span></button>
+    <button type="button" class="nav" id="navSettings"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.8 1.8 0 0 0 .36 2l-1.6 1.6a1.8 1.8 0 0 0-2-.36 1.8 1.8 0 0 0-1.1 1.67V21h-2.26v-1.1a1.8 1.8 0 0 0-1.1-1.67 1.8 1.8 0 0 0-2 .36L8.1 17a1.8 1.8 0 0 0 .36-2 1.8 1.8 0 0 0-1.67-1.1H5.7v-2.26h1.1a1.8 1.8 0 0 0 1.67-1.1 1.8 1.8 0 0 0-.36-2l1.6-1.6a1.8 1.8 0 0 0 2 .36 1.8 1.8 0 0 0 1.1-1.67V4.5h2.26v1.1a1.8 1.8 0 0 0 1.1 1.67 1.8 1.8 0 0 0 2-.36l1.6 1.6a1.8 1.8 0 0 0-.36 2 1.8 1.8 0 0 0 1.67 1.1H21v2.26h-1.1A1.8 1.8 0 0 0 19.4 15Z"/></svg><span>Einstellungen</span><span class="nav-dot"></span></button>
     <div class="side-card">
       <div class="side-card-title">SO FUNKTIONIERT'S</div>
       <p><span class="step-number">01</span> Mikrofon oder Kopfhörer direkt antippen.</p>
@@ -47,7 +48,8 @@
     <div class="content">
       <nav class="mobile-view-tabs" aria-label="Dashboard-Bereiche">
         <button id="mobileVoice" type="button" class="active" aria-current="page">Sprachkanäle</button>
-        <button id="mobileInsights" type="button">Voice-Insights</button>
+        <button id="mobileInsights" type="button">Übersicht</button>
+        <button id="mobileSettings" type="button">Einstellungen</button>
       </nav>
       <div id="voiceView">
       <div class="heading-row">
@@ -86,9 +88,13 @@
       </div>
       <section id="insightsView" class="insights-view" hidden aria-labelledby="insightsHeading">
         <div class="heading-row">
-          <div><div class="eyebrow"><span class="eyebrow-dot"></span> LIVE ANALYTICS</div><h1 id="insightsHeading">Voice-Insights<span class="heading-dot">.</span></h1>
-          <p>Aktuelle Auslastung, laufende Talkzeiten und Mitgliederstatus.</p></div>
+          <div><div class="eyebrow"><span class="eyebrow-dot"></span> CLOUDTIX · LIVE OVERVIEW</div><h1 id="insightsHeading">Server-Übersicht<span class="heading-dot">.</span></h1>
+          <p>Sprachkanäle, Status, aktuelle Auslastung und beobachtete Talkzeiten auf einen Blick.</p></div>
           <span class="insights-live"><span class="status-dot" id="insightDot"></span> Live-Aktualisierung</span>
+        </div>
+        <div class="overview-hero">
+          <div class="overview-hero-copy"><span class="overview-kicker"><span class="status-dot" id="overviewDot"></span> LIVE AUF DEINEM SERVER</span><h2 id="overviewGuild">CloudTIX Voice</h2><p id="overviewSummary">Wird mit Discord synchronisiert …</p></div>
+          <div class="overview-hero-side"><strong id="overviewOccupancy">—</strong><small>Sprachkanäle belegt</small><span id="overviewSync">Noch keine Synchronisierung</span></div>
         </div>
         <div class="insight-kpis">
           <article class="insight-kpi"><small>MITGLIEDER IM TALK</small><strong id="insightPeople">—</strong><span>Aktuell verbunden</span></article>
@@ -103,9 +109,9 @@
           <article class="insight-kpi"><small>SELBST TAUB</small><strong id="insightSelfDeaf">—</strong><span>Kopfhörer selbst deaktiviert</span></article>
         </div>
         <div class="insights-grid">
-          <section class="insight-panel"><div class="insight-heading"><h2>Kanalauslastung</h2><span>Mitglieder pro Talk</span></div><div id="insightChannels" class="insight-list"></div></section>
-          <section class="insight-panel"><div class="insight-heading"><h2>Längste laufende Talks</h2><span>Live-Rangliste</span></div><div id="insightRanking" class="insight-list"></div></section>
-          <section class="insight-panel"><div class="insight-heading"><h2>Aktueller Voice-Status</h2><span>Live-Verteilung</span></div><div id="insightStatuses" class="insight-list"></div></section>
+          <section class="insight-panel"><div class="insight-heading"><h2>Auslastung nach Kanal</h2><span>Live · Mitglieder pro Talk</span></div><div id="insightChannels" class="insight-list"></div></section>
+          <section class="insight-panel"><div class="insight-heading"><h2>Talks, die gerade laufen</h2><span>Rangliste seit Erfassung</span></div><div id="insightRanking" class="insight-list"></div></section>
+          <section class="insight-panel"><div class="insight-heading"><h2>Audio-Status</h2><span>Aktuelle Verteilung</span></div><div id="insightStatuses" class="insight-list"></div></section>
           <section class="insight-panel"><div class="insight-heading"><h2>Server-Übersicht</h2><span>Informationen</span></div><dl class="insight-details">
             <div><dt>Server</dt><dd id="insightGuild">—</dd></div>
             <div><dt>Server-ID</dt><dd id="insightGuildId">—</dd></div>
@@ -114,9 +120,44 @@
             <div><dt>Erfassung</dt><dd id="insightBasis">—</dd></div>
           </dl></section>
         </div>
-        <p class="insight-disclaimer">Hinweis: Discord liefert keine ursprüngliche Beitrittszeit. Ist Voice-Stats auf dem Server aktiviert, verwenden wir die bereits beobachteten Sitzungsstarts. Andernfalls zählen Talkzeiten erst ab der ersten Erfassung durch das Dashboard beziehungsweise den Bot-Neustart. Die Zahlen sind Live-Werte, keine historischen Tagesstatistiken.</p>
+        <p class="insight-disclaimer">Die Talkzeiten sind Beobachtungszeiten, keine garantiert exakten Discord-Beitrittszeiten. Je nach Bot-Konfiguration stammen sie von Voice-Stats, aus der Bot-Live-Erfassung oder aus der aktuellen Dashboard-Ansicht. Nach einem Neustart kann die Beobachtung neu beginnen. Keine erfundenen Tages- oder Monatsstatistiken.</p>
       </section>
-      <footer><span>CloudTIX · Personal Voice</span><span>Automatische Aktualisierung · 4 Sekunden</span></footer>
+      <section id="settingsView" class="settings-view" hidden aria-labelledby="settingsHeading">
+        <div class="heading-row">
+          <div><div class="eyebrow"><span class="eyebrow-dot"></span> PERSONALISIERUNG</div><h1 id="settingsHeading">Einstellungen<span class="heading-dot">.</span></h1>
+            <p>Stelle dein persönliches Voice-Dashboard für dieses Gerät ein.</p></div>
+          <button type="button" id="settingsReset" class="refresh">Zurücksetzen</button>
+        </div>
+        <p class="settings-privacy">Diese Einstellungen werden ausschließlich in diesem Browser gespeichert. Sie ändern keine globalen Discord-Berechtigungen oder Bot-Secrets.</p>
+        <div class="settings-grid">
+          <section class="settings-panel">
+            <div class="settings-head"><span class="settings-icon">↻</span><div><h2>Live-Verbindung</h2><p>Wie oft das Dashboard neue Voice-Daten abruft.</p></div></div>
+            <label class="setting-switch" for="settingAutoRefresh"><span><strong>Automatisch aktualisieren</strong><small>Neue Mitglieder und Kanalwechsel erkennen</small></span><input type="checkbox" id="settingAutoRefresh" checked></label>
+            <div class="setting-control"><label for="settingRefresh">Aktualisierungsintervall</label>
+              <select id="settingRefresh"><option value="4">Alle 4 Sekunden</option><option value="8">Alle 8 Sekunden</option><option value="15">Alle 15 Sekunden</option><option value="30">Alle 30 Sekunden</option></select>
+            </div>
+            <div class="setting-bottom"><small id="settingSyncState">Automatische Synchronisierung aktiviert</small><button type="button" id="settingsSync">Jetzt laden</button></div>
+          </section>
+          <section class="settings-panel">
+            <div class="settings-head"><span class="settings-icon">▣</span><div><h2>Darstellung</h2><p>Was in deiner Kanalübersicht erscheint.</p></div></div>
+            <label class="setting-switch" for="settingShowBots"><span><strong>Bots anzeigen</strong><small>Zeige auch Musik- und andere Bots</small></span><input type="checkbox" id="settingShowBots" checked></label>
+            <label class="setting-switch" for="settingShowEmpty"><span><strong>Leere Sprachkanäle</strong><small>Leere Kanäle bleiben als Verschiebeziele verfügbar</small></span><input type="checkbox" id="settingShowEmpty" checked></label>
+            <label class="setting-switch" for="settingShowTimes"><span><strong>Talkzeiten anzeigen</strong><small>Laufende Zeiten neben den Mitgliedern</small></span><input type="checkbox" id="settingShowTimes" checked></label>
+            <label class="setting-switch" for="settingCompact"><span><strong>Kompakte Mitgliederansicht</strong><small>Weniger Abstand zwischen Mitgliedern</small></span><input type="checkbox" id="settingCompact"></label>
+          </section>
+          <section class="settings-panel">
+            <div class="settings-head"><span class="settings-icon">⚑</span><div><h2>Schnellaktionen</h2><p>Wie du mit Mitgliedern interagierst.</p></div></div>
+            <label class="setting-switch" for="settingConfirmDisconnect"><span><strong>Trennen bestätigen</strong><small>Vor dem roten Auflegen-Button nachfragen</small></span><input type="checkbox" id="settingConfirmDisconnect"></label>
+            <p class="settings-help">Server-Mute, Server-Deafen und Drag-and-Drop verwenden weiterhin die bestehenden Discord-Berechtigungen des Bots.</p>
+          </section>
+          <section class="settings-panel">
+            <div class="settings-head"><span class="settings-icon">ⓘ</span><div><h2>Server und Sicherheit</h2><p>Informationen zur verbundenen CloudTIX-Instanz.</p></div></div>
+            <dl class="insight-details"><div><dt>Server</dt><dd id="settingsGuild">—</dd></div><div><dt>Discord-Server-ID</dt><dd id="settingsGuildId">—</dd></div><div><dt>Verbindung</dt><dd id="settingsConnection">Offline</dd></div><div><dt>Letzter Abruf</dt><dd id="settingsUpdated">—</dd></div></dl>
+            <p class="settings-help">Geheime API-Schlüssel und Bot-Tokens werden hier niemals angezeigt oder im Browser gespeichert.</p>
+          </section>
+        </div>
+      </section>
+      <footer><span>CloudTIX · Personal Voice</span><span id="footerRefresh">Automatische Aktualisierung · 4 Sekunden</span></footer>
     </div>
   </main>
 </div>
