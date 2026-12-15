@@ -462,3 +462,22 @@ button.nav.active{background:#34353d}
  .soundboard-star{top:3px;right:3px;width:23px;height:23px}
  #voiceView .soundboard-status{margin:6px 11px 0}
 }
+
+
+/* Multi-server soundboard selection, all-sources progress and paged card rendering */
+#voiceView .soundboard-source-picker{display:flex;align-items:end;gap:8px;min-width:0}
+#voiceView .soundboard-source-picker label{flex:1;min-width:0}
+#voiceView .soundboard-all-btn{border:1px solid #6875cd;background:#343d72;color:#e3e7ff;padding:8px 11px;border-radius:8px;font-size:11px;font-weight:750;white-space:nowrap;line-height:1.55}
+#voiceView .soundboard-all-btn:hover:not(:disabled){background:#495693;border-color:#96a0ff}
+#voiceView .soundboard-all-btn:disabled{opacity:.5}
+#voiceView .soundboard-source-name{display:block;color:#9da1af;font-size:9px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%;margin-top:0;font-weight:500;line-height:1.2}
+#voiceView .soundboard-more{display:block;margin:0 15px 14px;width:calc(100% - 30px);padding:10px 12px;border:1px solid #414656;border-radius:9px;background:#292d3b;color:#b9c3ff;font-size:12px;font-weight:700}
+#voiceView .soundboard-more:hover{background:#393f53}
+#voiceView .soundboard-more[hidden]{display:none!important}
+#voiceView .soundboard-card .soundboard-tile:has(.soundboard-source-name){min-height:103px}
+@media(max-width:690px){
+ #voiceView .soundboard-source-picker{gap:5px}
+ #voiceView .soundboard-all-btn{padding:7px 8px;font-size:10px}
+ #voiceView .soundboard-controls select{max-width:100%}
+ #voiceView .soundboard-source-name{font-size:8px}
+}
